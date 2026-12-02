@@ -50,17 +50,19 @@ cd ansible
 set -a; . /tmp/ds.env; set +a
 export DEPLOY_DOMAIN=gcp.vitalikuts.online
 ANSIBLE_FACT_CACHING=memory ansible-playbook -i /tmp/hosts-dev-gcp.yml playbook-01-base.yml
-ANSIBLE_FACT_CACHING=memory ansible-playbook -i /tmp/hosts-dev-gcp.yml harness-web.yml -e php_version=8.5
-ANSIBLE_FACT_CACHING=memory ansible-playbook -i /tmp/hosts-dev-gcp.yml playbook-03-db.yml -e php_version=8.5
+ANSIBLE_FACT_CACHING=memory ansible-playbook -i /tmp/hosts-dev-gcp.yml playbook-02-web.yml \
+  -e php_version=8.5 --skip-tags ssl
+ANSIBLE_FACT_CACHING=memory ansible-playbook -i /tmp/hosts-dev-gcp.yml playbook-03-db.yml \
+  -e php_version=8.5 --skip-tags restore
 ```
 
 `ANSIBLE_FACT_CACHING=memory` is not optional: the fact cache is keyed by host name, the host is
 called `dreamseed` in every inventory, and a cached `php_version` from Hetzner would silently
 configure the wrong PHP tree here.
 
-`harness-web.yml` runs nginx + redis + php without the `ssl` role; `harness-db.yml` runs MariaDB
-without `restore`. Both exist because a stand does not always want a certificate or production
-data. `playbook-03-db.yml` **does** include `restore` — it pulls the newest backup from
+`--skip-tags ssl` keeps certbot out of the run (a stand without a DNS record cannot pass HTTP-01),
+and `--skip-tags restore` keeps production data out. `playbook-03-db.yml` includes `restore`,
+which pulls the newest backup from
 `gdrive-crypt:DreamSeed/backups/` and therefore puts production project files and a production DB
 dump on the GCP project. That is the same design as dev-hetz (ADR-008), but it is a third account
 with access to that data; decide explicitly before running it.
@@ -72,7 +74,7 @@ Ubuntu 26.04.1 from the `ubuntu-2604-lts-amd64` image, MODX restored from that d
 | Check | Result |
 |---|---|
 | `playbook-01-base` | ok=28 changed=16 failed=0 |
-| `harness-web` (nginx, redis, php) | ok=40 changed=24 failed=0 |
+| `playbook-02-web` (`--skip-tags ssl`) | ok=40 changed=24 failed=0 |
 | `playbook-03-db` (`restore` included) | ok=18 changed=10 failed=0 |
 | `GET /` | 200, 252 KB |
 | `GET /manager/` | 200 |

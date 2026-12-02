@@ -68,8 +68,8 @@ a key into Terraform state.
 ## Verification (2026-12-02)
 
 The stand was built and exercised end to end on Ubuntu 26.04.1 (`ubuntu-2604-lts-amd64`):
-`playbook-01-base`, a web harness (nginx + redis + php, no `ssl`), and `playbook-03-db` with
-`restore` all finished green; the restored MODX site answers 200 on `/`, 200 on `/manager/`, and
+`playbook-01-base`, `playbook-02-web` (with `--skip-tags ssl`), and `playbook-03-db` (with
+`restore`) all finished green; the restored MODX site answers 200 on `/`, 200 on `/manager/`, and
 the database holds 127 tables. Let's Encrypt issued through the `ssl` role (DNS-01 via Cloudflare).
 
 Two outcomes worth recording:

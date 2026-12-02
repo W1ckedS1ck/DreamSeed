@@ -21,6 +21,7 @@
     - name: SSL certs
       ansible.builtin.include_role:
         name: ssl
+      tags: [ssl]
     - name: Configure Nginx SSL
       ansible.builtin.include_role:
         name: nginx-ssl

@@ -14,4 +14,7 @@
 
   roles:
     - mariadb
-    - restore
+    # Tagged so a stand can run the database without pulling production dumps
+    # onto it: `--skip-tags restore`.
+    - role: restore
+      tags: [restore]
