@@ -20,21 +20,3 @@ chown ${ssh_user}:${ssh_user} /home/${ssh_user}/.ssh/authorized_keys
 
 sed -i -E 's/^#?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
 systemctl reload ssh || true
-
-# Docker + compose: the fastest way to put something on a dev box without touching Ansible.
-# Skipped if it is already installed, so re-running cloud-init stays cheap.
-if ! command -v docker >/dev/null 2>&1; then
-    apt-get update -y
-    apt-get install -y --no-install-recommends ca-certificates curl gnupg
-    install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-    chmod a+r /etc/apt/keyrings/docker.asc
-    # shellcheck disable=SC1091
-    . /etc/os-release
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $${VERSION_CODENAME} stable" \
-        >/etc/apt/sources.list.d/docker.list
-    apt-get update -y
-    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-fi
-usermod -aG docker ${ssh_user}
-systemctl enable --now docker
