@@ -3,7 +3,7 @@
 # playbooks and deploy.sh expect an `ubuntu` user with a key and passwordless sudo.
 set -euo pipefail
 
-hostnamectl set-hostname dreamseed-${environment}
+hostnamectl set-hostname ${name}
 
 if ! id ${ssh_user} >/dev/null 2>&1; then
     useradd -m -s /bin/bash -G sudo ${ssh_user}

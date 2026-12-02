@@ -28,12 +28,12 @@ on:
         type: choice
         options: [apply, destroy]
         default: apply
-      machine_type:
-        description: 'Machine size (e2-micro is the only Always Free one)'
+      preset:
+        description: 'paid = trial credit (e2-medium + IPv4), free = Always Free (e2-micro, no IPv4)'
         required: true
         type: choice
-        options: [e2-medium, e2-small, e2-micro]
-        default: e2-medium
+        options: [paid, free]
+        default: paid
       confirm:
         description: 'Destroy confirmation — type "destroy dev-gcp"'
         required: false
@@ -61,7 +61,8 @@ jobs:
     env:
       # A push run always applies; only a manual run can destroy.
       ACTION: ${{ github.event_name == 'push' && 'apply' || inputs.action }}
-      MACHINE_TYPE: ${{ github.event_name == 'push' && 'e2-medium' || inputs.machine_type }}
+      PRESET: ${{ github.event_name == 'push' && (vars.GCP_PRESET || 'paid') || inputs.preset }}
+      NAME: ${{ vars.GCP_NAME || 'dreamseed-gcp' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -99,13 +100,13 @@ jobs:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
           GCP_SSH_PUBLIC_KEY: ${{ secrets.GCP_SSH_PUBLIC_KEY }}
-          MACHINE_TYPE: ${{ env.MACHINE_TYPE }}
         run: |
           set -euo pipefail
           # Inputs are untrusted: allowlist before they reach anything that runs.
-          case "$MACHINE_TYPE" in
-            e2-medium | e2-small | e2-micro) ;;
-            *) echo "::error::unexpected machine_type '$MACHINE_TYPE'"; exit 1 ;;
+          case "$PRESET" in
+            paid) FREE_TIER=false ;;
+            free) FREE_TIER=true ;;
+            *) echo "::error::unexpected preset '$PRESET'"; exit 1 ;;
           esac
           [ -n "$GCP_PROJECT_ID" ] && [ -n "$GCP_SA_KEY" ] && [ -n "$GCP_SSH_PUBLIC_KEY" ] || {
             echo "::error::GCP_PROJECT_ID / GCP_SA_KEY / GCP_SSH_PUBLIC_KEY secrets are required"
@@ -116,24 +117,22 @@ jobs:
           chmod 600 "$RUNNER_TEMP/gcp.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/gcp.json"
 
-          deployer="$(python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["client_email"])' <<<"$GCP_SA_KEY")"
-          echo "deployer: $deployer"
-
           terraform -chdir=terraform/gcp init -reconfigure -input=false
           terraform -chdir=terraform/gcp apply -auto-approve -input=false \
             -var "project_id=$GCP_PROJECT_ID" \
             -var "ssh_public_key=$GCP_SSH_PUBLIC_KEY" \
-            -var "machine_type=$MACHINE_TYPE" \
-            -var "deployer_member=serviceAccount:$deployer"
+            -var "free_tier=$FREE_TIER" \
+            -var "name=$NAME"
 
           ip="$(terraform -chdir=terraform/gcp output -raw ipv4)"
+          [ "$ip" = "null" ] && ip="$(terraform -chdir=terraform/gcp output -raw ipv6)"
           {
             echo "## GCP instance is up"
             echo ""
             echo "| field | value |"
             echo "|---|---|"
             echo "| ipv4 | \`$ip\` |"
-            echo "| machine | \`$MACHINE_TYPE\` |"
+            echo "| preset | \`$PRESET\` |"
             echo "| ssh | \`ssh -i ~/.ssh/Vitali.pem ubuntu@$ip\` |"
           } >>"$GITHUB_STEP_SUMMARY"
           echo "::notice title=GCP instance::$ip — ssh -i ~/.ssh/Vitali.pem ubuntu@$ip"
