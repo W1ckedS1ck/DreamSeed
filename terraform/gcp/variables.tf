@@ -18,6 +18,12 @@ variable "free_tier" {
   default     = false
 }
 
+variable "image" {
+  description = "Boot image family (ubuntu-os-cloud/ubuntu-2404-lts-amd64 by default)."
+  type        = string
+  default     = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"
+}
+
 variable "region" {
   description = "Region."
   type        = string

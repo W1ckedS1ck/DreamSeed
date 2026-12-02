@@ -32,6 +32,7 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_free_tier"></a> [free\_tier](#input\_free\_tier) | The one switch. false = trial credit: e2-medium, 40 GB pd-balanced, public IPv4.<br/>true  = Always Free: e2-micro, 30 GB pd-standard, no IPv4 (internet over the free IPv6). | `bool` | `false` | no |
+| <a name="input_image"></a> [image](#input\_image) | Boot image family (ubuntu-os-cloud/ubuntu-2404-lts-amd64 by default). | `string` | `"ubuntu-os-cloud/ubuntu-2404-lts-amd64"` | no |
 | <a name="input_name"></a> [name](#input\_name) | Instance name. Change it to keep the old box while building a new one. | `string` | `"dreamseed-gcp"` | no |
 | <a name="input_project_id"></a> [project\_id](#input\_project\_id) | GCP project (billing account must be linked). | `string` | n/a | yes |
 | <a name="input_region"></a> [region](#input\_region) | Region. | `string` | `"us-central1"` | no |

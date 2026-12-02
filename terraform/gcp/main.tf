@@ -89,7 +89,7 @@ resource "google_compute_instance" "main" {
 
   boot_disk {
     initialize_params {
-      image = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"
+      image = var.image
       size  = local.disk_size
       type  = local.disk_type
     }

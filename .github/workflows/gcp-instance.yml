@@ -64,6 +64,7 @@ jobs:
       ACTION: ${{ github.event_name == 'push' && 'apply' || inputs.action }}
       PRESET: ${{ github.event_name == 'push' && (vars.GCP_PRESET || 'paid') || inputs.preset }}
       NAME: ${{ vars.GCP_NAME || 'dreamseed-gcp' }}
+      IMAGE: ${{ vars.GCP_IMAGE || 'ubuntu-os-cloud/ubuntu-2404-lts-amd64' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -123,7 +124,8 @@ jobs:
             -var "project_id=$GCP_PROJECT_ID" \
             -var "ssh_public_key=$GCP_SSH_PUBLIC_KEY" \
             -var "free_tier=$FREE_TIER" \
-            -var "name=$NAME"
+            -var "name=$NAME" \
+            -var "image=$IMAGE"
 
           ip="$(terraform -chdir=terraform/gcp output -raw ipv4)"
           [ "$ip" = "null" ] && ip="$(terraform -chdir=terraform/gcp output -raw ipv6)"
@@ -134,6 +136,7 @@ jobs:
             echo "|---|---|"
             echo "| ipv4 | \`$ip\` |"
             echo "| preset | \`$PRESET\` |"
+            echo "| image | \`$IMAGE\` |"
             echo "| ssh | \`ssh -i ~/.ssh/Vitali.pem ubuntu@$ip\` |"
           } >>"$GITHUB_STEP_SUMMARY"
           echo "::notice title=GCP instance::$ip — ssh -i ~/.ssh/Vitali.pem ubuntu@$ip"
