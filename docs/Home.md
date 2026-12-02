@@ -19,6 +19,7 @@ Documentation for the DreamSeed infrastructure — a multi-cloud production depl
 | [GitHub Posture](github-posture) | Repo-side audit — security alerts, ruleset drift, Actions hardening |
 | [OpenSSF Best Practices](ossf-best-practices) | Badge worksheet, criteria, and evidence |
 | [Code Map](https://w1ckeds1ck.github.io/DreamSeed/) | Interactive map of the codebase — modules, edges, flows |
+| [GCP sidecar](gcp-sidecar) | Test stand and DR rehearsal target at a third provider |
 | [ADRs](adr/) | Architecture Decision Records — the "why" behind the infrastructure |
 
 ## Tech Stack

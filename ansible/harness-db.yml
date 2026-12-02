@@ -1,0 +1,17 @@
+---
+# Stand harness (docs/gcp-sidecar.md): MariaDB only, no `restore` role, for hosts that
+# must not receive production dumps. Not part of the deploy path.
+- name: db stack harness (no restore)
+  hosts: dreamseed
+  become: false
+  gather_facts: true
+
+  pre_tasks:
+    - name: Use the php version installed by playbook-01
+      ansible.builtin.set_fact:
+        php_version: "{{ ansible_facts['php_version'] | default(php_version) }}"
+
+  tasks:
+    - name: Configure MariaDB
+      ansible.builtin.include_role:
+        name: mariadb

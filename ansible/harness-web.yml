@@ -1,0 +1,23 @@
+---
+# Stand harness (docs/gcp-sidecar.md): the app stack without the `ssl` role, for hosts
+# that should not get a certificate. Not part of the deploy path.
+- name: web stack harness (no ssl)
+  hosts: dreamseed
+  become: false
+  gather_facts: true
+
+  pre_tasks:
+    - name: Use the php version installed by playbook-01
+      ansible.builtin.set_fact:
+        php_version: "{{ ansible_facts['php_version'] | default(php_version) }}"
+
+  tasks:
+    - name: Configure Nginx
+      ansible.builtin.include_role:
+        name: nginx
+    - name: Redis
+      ansible.builtin.include_role:
+        name: redis
+    - name: PHP
+      ansible.builtin.include_role:
+        name: php

@@ -64,3 +64,21 @@ a key into Terraform state.
   nothing depends on this machine for a restore.
 - The probe reuses Better Stack, so there is no second paging path to keep
   in sync.
+
+## Verification (2026-12-02)
+
+The stand was built and exercised end to end on Ubuntu 26.04.1 (`ubuntu-2604-lts-amd64`):
+`playbook-01-base`, a web harness (nginx + redis + php, no `ssl`), and `playbook-03-db` with
+`restore` all finished green; the restored MODX site answers 200 on `/`, 200 on `/manager/`, and
+the database holds 127 tables. Let's Encrypt issued through the `ssl` role (DNS-01 via Cloudflare).
+
+Two outcomes worth recording:
+
+- Every playbook ran unchanged on 26.04 (PHP 8.5.4, MariaDB 11.8.6). The "MODX needs PHP ≤ 8.3"
+  lock is an application constraint that has not yet been retested against 8.5 behaviour, and
+  PHP 8.3 cannot be installed on 26.04 (the ondrej PPA has an empty `resolute` pocket).
+- The box is **not promoted to a provider**. `*.vitalikuts.online` is answered by a wildcard that
+  the Cloudflare zone visible to the current token does not control, so a public hostname needed an
+  out-of-band DNS change; and a third provider in the orchestrator would double the maintenance
+  surface (linters, drift, backups, monitoring) for a machine that is deliberately disposable.
+  Promotion criteria and operating instructions live in `docs/gcp-sidecar.md`.
