@@ -49,13 +49,13 @@ permissions:
 env:
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
-  TF_WORKSPACE: dev-gcp
+  TF_WORKSPACE: gcp
   TF_CLI_ARGS: "-no-color"
 
 jobs:
   gcp:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message || '', '[gcp-apply]')
-    name: ${{ github.event_name == 'push' && 'push-apply' || inputs.action }} dev-gcp
+    name: ${{ github.event_name == 'push' && 'push-apply' || inputs.action }} gcp
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -116,11 +116,15 @@ jobs:
           chmod 600 "$RUNNER_TEMP/gcp.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/gcp.json"
 
+          deployer="$(python3 -c 'import json,sys; print(json.loads(sys.stdin.read())["client_email"])' <<<"$GCP_SA_KEY")"
+          echo "deployer: $deployer"
+
           terraform -chdir=terraform/gcp init -reconfigure -input=false
           terraform -chdir=terraform/gcp apply -auto-approve -input=false \
             -var "project_id=$GCP_PROJECT_ID" \
             -var "ssh_public_key=$GCP_SSH_PUBLIC_KEY" \
-            -var "machine_type=$MACHINE_TYPE"
+            -var "machine_type=$MACHINE_TYPE" \
+            -var "deployer_member=serviceAccount:$deployer"
 
           ip="$(terraform -chdir=terraform/gcp output -raw ipv4)"
           {
@@ -144,7 +148,7 @@ jobs:
           CONFIRM: ${{ inputs.confirm }}
         run: |
           set -euo pipefail
-          if [ "$CONFIRM" != "destroy dev-gcp" ]; then
+          if [ "$CONFIRM" != "destroy gcp" ]; then
             echo "::error::refusing to destroy: type \"destroy dev-gcp\" in the confirm field"
             exit 1
           fi

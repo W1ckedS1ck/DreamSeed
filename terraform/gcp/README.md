@@ -31,6 +31,7 @@ No modules.
 | [google_compute_subnetwork.main](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/compute_subnetwork) | resource |
 | [google_project_service.required](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_service) | resource |
 | [google_service_account.vm](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
+| [google_service_account_iam_member.deployer_act_as](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account_iam_member) | resource |
 | [random_id.sa](https://registry.terraform.io/providers/hashicorp/random/latest/docs/resources/id) | resource |
 | [http_http.cf_ips_v4](https://registry.terraform.io/providers/hashicorp/http/latest/docs/data-sources/http) | data source |
 | [http_http.cf_ips_v6](https://registry.terraform.io/providers/hashicorp/http/latest/docs/data-sources/http) | data source |
@@ -40,14 +41,15 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_allow_web"></a> [allow\_web](#input\_allow\_web) | Open 80/443 to Cloudflare's edge (the domain is the only way in, as on Hetzner). | `bool` | `true` | no |
+| <a name="input_deployer_member"></a> [deployer\_member](#input\_deployer\_member) | IAM member that runs Terraform (e.g. "serviceAccount:ci@project.iam.gserviceaccount.com").<br/>GCE refuses to attach a service account to an instance unless the caller can act as it, so<br/>this principal gets roles/iam.serviceAccountUser on the runtime account — scoped to that one<br/>account instead of the whole project. Empty = no binding (the caller must already have it). | `string` | `""` | no |
 | <a name="input_disk_size_gb"></a> [disk\_size\_gb](#input\_disk\_size\_gb) | Boot disk size. dev-hetz gives 40 GB; the free tier covers 30 GB of pd-standard. | `number` | `40` | no |
 | <a name="input_disk_type"></a> [disk\_type](#input\_disk\_type) | pd-balanced matches what Hetzner gives you; pd-standard is the free-tier disk. | `string` | `"pd-balanced"` | no |
-| <a name="input_environment"></a> [environment](#input\_environment) | Environment name — used in resource names, exactly like the Hetzner root. | `string` | `"dev-gcp"` | no |
+| <a name="input_environment"></a> [environment](#input\_environment) | Name used in resource names. Not an environment: this root is a sidecar (ADR-009). | `string` | `"gcp"` | no |
 | <a name="input_image_family"></a> [image\_family](#input\_image\_family) | Same OS as dev-hetz, so the Ansible playbooks run unchanged. | `string` | `"ubuntu-2404-lts-amd64"` | no |
 | <a name="input_image_project"></a> [image\_project](#input\_image\_project) | Project that publishes the image. | `string` | `"ubuntu-os-cloud"` | no |
 | <a name="input_labels"></a> [labels](#input\_labels) | Extra labels merged into the defaults. | `map(string)` | `{}` | no |
 | <a name="input_machine_type"></a> [machine\_type](#input\_machine\_type) | e2-medium = 2 vCPU / 4 GB, i.e. the same shape as the Hetzner cx23 that dev-hetz runs on,<br/>paid from the $300 trial credit (~$25-30/month). In January switch to e2-micro — the only<br/>Always Free machine (2 shared vCPU / 1 GB) — and drop the IPv4. | `string` | `"e2-medium"` | no |
-| <a name="input_network_name"></a> [network\_name](#input\_network\_name) | Dedicated VPC (the default VPC allows SSH from anywhere and RDP — we do not use it). | `string` | `"dreamseed-dev-gcp"` | no |
+| <a name="input_network_name"></a> [network\_name](#input\_network\_name) | Dedicated VPC (the default VPC allows SSH from anywhere and RDP — we do not use it). | `string` | `"dreamseed-gcp"` | no |
 | <a name="input_project_id"></a> [project\_id](#input\_project\_id) | GCP project that owns the server (billing account must be linked). | `string` | n/a | yes |
 | <a name="input_region"></a> [region](#input\_region) | Region for the network. The instance lives in one of its zones. | `string` | `"us-central1"` | no |
 | <a name="input_ssh_key_path"></a> [ssh\_key\_path](#input\_ssh\_key\_path) | Local fallback when ssh\_public\_key is empty. Ignored in TFC/CI runs. | `string` | `"~/.ssh/Vitali.pub"` | no |

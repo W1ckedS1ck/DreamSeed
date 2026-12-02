@@ -79,6 +79,16 @@ resource "google_service_account" "vm" {
   depends_on = [google_project_service.required]
 }
 
+# Without this the apply fails with "The user does not have access to service account ... Ask a
+# project owner to grant you the iam.serviceAccountUser role" — scoped to the runtime account only.
+resource "google_service_account_iam_member" "deployer_act_as" {
+  count = var.deployer_member == "" ? 0 : 1
+
+  service_account_id = google_service_account.vm.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = var.deployer_member
+}
+
 resource "google_compute_network" "main" {
   name                    = var.network_name
   auto_create_subnetworks = false
@@ -199,7 +209,10 @@ resource "google_compute_instance" "main" {
   deletion_protection       = false
   allow_stopping_for_update = true
 
-  depends_on = [google_project_service.required]
+  depends_on = [
+    google_project_service.required,
+    google_service_account_iam_member.deployer_act_as,
+  ]
 
   lifecycle {
     precondition {

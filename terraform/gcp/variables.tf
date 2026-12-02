@@ -16,13 +16,13 @@ variable "zone" {
 }
 
 variable "environment" {
-  description = "Environment name — used in resource names, exactly like the Hetzner root."
+  description = "Name used in resource names. Not an environment: this root is a sidecar (ADR-009)."
   type        = string
-  default     = "dev-gcp"
+  default     = "gcp"
 
   validation {
-    condition     = contains(["dev-gcp"], var.environment)
-    error_message = "This root only builds dev-gcp; prod stays on Hetzner/AWS (see ADR-008)."
+    condition     = contains(["gcp"], var.environment)
+    error_message = "This root builds only the sidecar \"gcp\"; prod stays on Hetzner/AWS (ADR-008)."
   }
 }
 
@@ -112,13 +112,24 @@ variable "allow_web" {
 variable "network_name" {
   description = "Dedicated VPC (the default VPC allows SSH from anywhere and RDP — we do not use it)."
   type        = string
-  default     = "dreamseed-dev-gcp"
+  default     = "dreamseed-gcp"
 }
 
 variable "subnet_cidr" {
   description = "Subnet range for the instance."
   type        = string
   default     = "10.80.0.0/24"
+}
+
+variable "deployer_member" {
+  description = <<-EOT
+    IAM member that runs Terraform (e.g. "serviceAccount:ci@project.iam.gserviceaccount.com").
+    GCE refuses to attach a service account to an instance unless the caller can act as it, so
+    this principal gets roles/iam.serviceAccountUser on the runtime account — scoped to that one
+    account instead of the whole project. Empty = no binding (the caller must already have it).
+  EOT
+  type        = string
+  default     = ""
 }
 
 variable "labels" {
