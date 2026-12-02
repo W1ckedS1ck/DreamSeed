@@ -77,6 +77,20 @@ resource "google_compute_firewall" "ssh_v6" {
   }
 }
 
+resource "google_compute_firewall" "web" {
+  #checkov:skip=CKV_GCP_1:test origin behind Cloudflare; direct 80/443 is needed while debugging
+  name          = "${var.name}-web"
+  network       = google_compute_network.main.id
+  direction     = "INGRESS"
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["dreamseed"]
+
+  allow {
+    protocol = "tcp"
+    ports    = ["80", "443"]
+  }
+}
+
 resource "google_compute_instance" "main" {
   #checkov:skip=CKV_GCP_38:CSEK would put a key into Terraform state — wrong trade for one box
   #checkov:skip=CKV_GCP_40:trial mode needs outbound internet; free_tier drops the IPv4 entirely
