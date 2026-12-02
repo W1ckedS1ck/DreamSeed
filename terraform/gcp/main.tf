@@ -4,10 +4,11 @@ locals {
     managed_by = "terraform"
   }
 
-  # The free tier is a preset, not a second config: one flag swaps size, disk and networking.
-  machine_type = var.free_tier ? "e2-micro" : var.machine_type
-  disk_size    = var.free_tier ? 30 : var.disk_size_gb
-  disk_type    = var.free_tier ? "pd-standard" : var.disk_type
+  # Two presets, nothing in between. Trial values are a constant on purpose: this is a
+  # temporary box, the free one is the target.
+  machine_type = var.free_tier ? "e2-micro" : "e2-medium"
+  disk_size    = var.free_tier ? 30 : 40
+  disk_type    = var.free_tier ? "pd-standard" : "pd-balanced"
 
   # A TFC run has no ~/.ssh, so the key normally arrives as TF_VAR_ssh_public_key.
   ssh_public_key = var.ssh_public_key != "" ? var.ssh_public_key : try(trimspace(file(pathexpand(var.ssh_key_path))), "")
@@ -112,15 +113,12 @@ resource "google_compute_instance" "main" {
     }
   }
 
+  # The guest agent creates the `ubuntu` user from this key and adds it to google-sudoers,
+  # so there is no cloud-init file to maintain.
   metadata = {
-    # Managed like the Hetzner box (ubuntu + key), not through OS Login.
     enable-oslogin         = "FALSE"
     block-project-ssh-keys = "TRUE"
-    user-data = templatefile("${path.module}/cloud-init.tftpl", {
-      name           = var.name
-      ssh_user       = "ubuntu"
-      ssh_public_key = local.ssh_public_key
-    })
+    ssh-keys               = "ubuntu:${local.ssh_public_key}"
   }
 
   scheduling {

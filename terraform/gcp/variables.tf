@@ -18,24 +18,6 @@ variable "free_tier" {
   default     = false
 }
 
-variable "machine_type" {
-  description = "Trial machine size (ignored when free_tier = true)."
-  type        = string
-  default     = "e2-medium"
-}
-
-variable "disk_size_gb" {
-  description = "Trial disk size in GB (ignored when free_tier = true)."
-  type        = number
-  default     = 40
-}
-
-variable "disk_type" {
-  description = "Trial disk type (ignored when free_tier = true)."
-  type        = string
-  default     = "pd-balanced"
-}
-
 variable "region" {
   description = "Region."
   type        = string

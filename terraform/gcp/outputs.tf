@@ -1,11 +1,3 @@
-output "name" {
-  value = google_compute_instance.main.name
-}
-
-output "zone" {
-  value = google_compute_instance.main.zone
-}
-
 output "ipv4" {
   description = "null in free tier (no IPv4)."
   value       = try(google_compute_instance.main.network_interface[0].access_config[0].nat_ip, null)

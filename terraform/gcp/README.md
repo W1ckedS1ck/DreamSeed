@@ -31,10 +31,7 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_disk_size_gb"></a> [disk\_size\_gb](#input\_disk\_size\_gb) | Trial disk size in GB (ignored when free\_tier = true). | `number` | `40` | no |
-| <a name="input_disk_type"></a> [disk\_type](#input\_disk\_type) | Trial disk type (ignored when free\_tier = true). | `string` | `"pd-balanced"` | no |
 | <a name="input_free_tier"></a> [free\_tier](#input\_free\_tier) | The one switch. false = trial credit: e2-medium, 40 GB pd-balanced, public IPv4.<br/>true  = Always Free: e2-micro, 30 GB pd-standard, no IPv4 (internet over the free IPv6). | `bool` | `false` | no |
-| <a name="input_machine_type"></a> [machine\_type](#input\_machine\_type) | Trial machine size (ignored when free\_tier = true). | `string` | `"e2-medium"` | no |
 | <a name="input_name"></a> [name](#input\_name) | Instance name. Change it to keep the old box while building a new one. | `string` | `"dreamseed-gcp"` | no |
 | <a name="input_project_id"></a> [project\_id](#input\_project\_id) | GCP project (billing account must be linked). | `string` | n/a | yes |
 | <a name="input_region"></a> [region](#input\_region) | Region. | `string` | `"us-central1"` | no |
@@ -48,7 +45,5 @@ No modules.
 | ---- | ----------- |
 | <a name="output_ipv4"></a> [ipv4](#output\_ipv4) | null in free tier (no IPv4). |
 | <a name="output_ipv6"></a> [ipv6](#output\_ipv6) | null in trial mode. |
-| <a name="output_name"></a> [name](#output\_name) | n/a |
 | <a name="output_ssh"></a> [ssh](#output\_ssh) | n/a |
-| <a name="output_zone"></a> [zone](#output\_zone) | n/a |
 <!-- END_TF_DOCS -->
