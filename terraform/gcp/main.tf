@@ -2,7 +2,7 @@ locals {
   labels = merge(
     {
       environment = var.environment
-      service     = "DreamSeed"
+      service     = "dreamseed"
       managed_by  = "terraform"
     },
     var.labels,
@@ -10,6 +10,11 @@ locals {
 
   # One tag for every rule: the instance carries it, the firewalls target it.
   network_tag = "dreamseed"
+
+  # A GCP firewall rule cannot mix address families ("Mixture of IPv4 and IPv6 in the same rule
+  # is not allowed"), so each list is split before it reaches source_ranges.
+  ssh_v4 = [for r in var.ssh_source_ranges : r if !can(regex(":", r))]
+  ssh_v6 = [for r in var.ssh_source_ranges : r if can(regex(":", r))]
 
   # HTTP/HTTPS only from Cloudflare's edge, exactly like the Hetzner root (ADR-005: Cloudflare is
   # the only ingress). Direct hits on the IP are refused; the site is reached through the domain.
@@ -101,11 +106,12 @@ resource "google_compute_subnetwork" "main" {
 
 resource "google_compute_firewall" "ssh" {
   #checkov:skip=CKV_GCP_2:dev parity with Hetzner — key-only auth, root login off, no passwords
-  name      = "${var.network_name}-ssh"
-  network   = google_compute_network.main.id
-  direction = "INGRESS"
+  for_each = { for k, v in { v4 = local.ssh_v4, v6 = local.ssh_v6 } : k => v if length(v) > 0 }
 
-  source_ranges = var.ssh_source_ranges
+  name          = "${var.network_name}-ssh-${each.key}"
+  network       = google_compute_network.main.id
+  direction     = "INGRESS"
+  source_ranges = each.value
   target_tags   = [local.network_tag]
 
   allow {
@@ -115,13 +121,12 @@ resource "google_compute_firewall" "ssh" {
 }
 
 resource "google_compute_firewall" "web" {
-  count = var.allow_web ? 1 : 0
+  for_each = var.allow_web ? { v4 = local.cf_ipv4, v6 = local.cf_ipv6 } : {}
 
-  name      = "${var.network_name}-web"
-  network   = google_compute_network.main.id
-  direction = "INGRESS"
-
-  source_ranges = concat(local.cf_ipv4, local.cf_ipv6)
+  name          = "${var.network_name}-web-${each.key}"
+  network       = google_compute_network.main.id
+  direction     = "INGRESS"
+  source_ranges = each.value
   target_tags   = [local.network_tag]
 
   allow {
