@@ -12,5 +12,6 @@ Short, immutable records of significant infrastructure decisions. Each ADR captu
 | [006](ADR-006-weekly-dr-rehearsal.md) | Weekly automated DR rehearsal | Accepted |
 | [007](ADR-007-secrets-architecture.md) | Secrets architecture | Accepted |
 | [008](ADR-008-prod-migration-aws-to-hetzner.md) | Production migration from AWS to Hetzner Cloud (2026-08-21) | Accepted |
+| [009](ADR-009-gcp-out-of-band-probe.md) | A third provider for out-of-band probing and DR rehearsal | Accepted |
 
 New ADRs get the next sequential number and never overwrite existing ones; superseded decisions are marked as such, not deleted.

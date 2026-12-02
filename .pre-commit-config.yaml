@@ -72,6 +72,12 @@ repos:
         language: system
         files: ^terraform/cloudflare/(.*\.tf|\.terraform\.lock\.hcl)$
         pass_filenames: false
+      - id: terraform-docs-gcp
+        name: terraform-docs (gcp)
+        entry: bash -c "command -v terraform-docs >/dev/null 2>&1 && cd terraform/gcp && terraform-docs markdown table --output-file README.md . || echo 'skip (unavailable)'"
+        language: system
+        files: ^terraform/gcp/(.*\.tf|\.terraform\.lock\.hcl)$
+        pass_filenames: false
 
   - repo: local
     hooks:

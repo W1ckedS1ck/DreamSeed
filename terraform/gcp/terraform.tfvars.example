@@ -1,0 +1,19 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+
+project_id = "CHANGE-ME"
+
+# Trial first, free tier after: e2-micro is the only Always Free machine.
+machine_type = "e2-small"
+disk_type    = "pd-balanced"
+disk_size_gb = 40
+
+# Same key/user as the dev-hetz inventory, so the playbooks need no changes.
+# In TFC/CI set TF_VAR_ssh_public_key (content); locally the file fallback works.
+ssh_key_path = "~/.ssh/Vitali.pub"
+ssh_user     = "ubuntu"
+
+# dev-hetz leaves SSH open (key-only). Tighten to your own IP once this stops being a throwaway.
+# ssh_source_ranges = ["203.0.113.10/32"]
+
+# No public web entry by default — the box is internal, exactly like a dev machine.
+# allow_web = true

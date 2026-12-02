@@ -286,7 +286,7 @@ run_tflint() {
     fi
 
     local tf_config="$SCRIPT_DIR/.tflint.hcl"
-    for dir in aws hetzner grafana cloudflare; do
+    for dir in aws hetzner grafana cloudflare gcp; do
         local tf_dir="terraform/$dir"
         [[ ! -d "$tf_dir" ]] && continue
         echo "    Checking $dir..."
@@ -311,11 +311,11 @@ run_terraform_validate() {
     tf=$(command -v tofu || command -v terraform)
 
     local dirs=() d i
-    for d in terraform/aws terraform/hetzner terraform/grafana terraform/cloudflare; do
+    for d in terraform/aws terraform/hetzner terraform/grafana terraform/cloudflare terraform/gcp; do
         [[ -d "$d" ]] && dirs+=("$d")
     done
 
-    # Validate the 4 dirs in parallel (sequential init+validate was the
+    # Validate the roots in parallel (sequential init+validate was the
     # slowest CI step). Each runs in a subshell (isolated env + vault-trap);
     # status is written to a per-dir temp file, aggregated below.
     local pids=() res_files=()
