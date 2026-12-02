@@ -78,7 +78,7 @@ resource "google_compute_firewall" "ssh_v6" {
 }
 
 resource "google_compute_firewall" "web" {
-  #checkov:skip=CKV_GCP_1:test origin behind Cloudflare; direct 80/443 is needed while debugging
+  #checkov:skip=CKV_GCP_106:the stand is reached directly while no DNS record points at it
   name          = "${var.name}-web"
   network       = google_compute_network.main.id
   direction     = "INGRESS"
