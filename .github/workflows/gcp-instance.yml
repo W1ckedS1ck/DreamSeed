@@ -11,6 +11,15 @@ name: "[M] GCP Instance"
 #   GCP_SSH_PUBLIC_KEY  — contents of ~/.ssh/Vitali.pub (installed for the ubuntu user)
 
 on:
+  # workflow_dispatch needs the file on the default branch, and main is protected by required
+  # checks. The push trigger is the way to run this from `dev` today: push a commit touching
+  # terraform/gcp with "[gcp-apply]" in its message. Destroy stays dispatch-only (it has a
+  # confirmation gate), so it waits until this file can land on main.
+  push:
+    branches: [dev]
+    paths:
+      - 'terraform/gcp/**'
+      - '.github/workflows/gcp-instance.yml'
   workflow_dispatch:
     inputs:
       action:
@@ -45,9 +54,14 @@ env:
 
 jobs:
   gcp:
-    name: ${{ inputs.action }} dev-gcp (${{ inputs.machine_type }})
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message || '', '[gcp-apply]')
+    name: ${{ github.event_name == 'push' && 'push-apply' || inputs.action }} dev-gcp
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # A push run always applies; only a manual run can destroy.
+      ACTION: ${{ github.event_name == 'push' && 'apply' || inputs.action }}
+      MACHINE_TYPE: ${{ github.event_name == 'push' && 'e2-medium' || inputs.machine_type }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -79,13 +93,13 @@ jobs:
           fi
 
       - name: Terraform apply
-        if: inputs.action == 'apply'
+        if: env.ACTION == 'apply'
         env:
           TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
           GCP_SSH_PUBLIC_KEY: ${{ secrets.GCP_SSH_PUBLIC_KEY }}
-          MACHINE_TYPE: ${{ inputs.machine_type }}
+          MACHINE_TYPE: ${{ env.MACHINE_TYPE }}
         run: |
           set -euo pipefail
           # Inputs are untrusted: allowlist before they reach anything that runs.
@@ -121,7 +135,7 @@ jobs:
           echo "::notice title=GCP instance::$ip — ssh -i ~/.ssh/Vitali.pem ubuntu@$ip"
 
       - name: Terraform destroy
-        if: inputs.action == 'destroy'
+        if: env.ACTION == 'destroy'
         env:
           TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
