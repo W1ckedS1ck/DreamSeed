@@ -581,10 +581,28 @@ jobs:
       group: pages-site
       cancel-in-progress: false
     permissions:
-      actions: read
+      actions: write
       pages: write
       id-token: write
     steps:
+      - name: Drop stale github-pages artifacts from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Re-running only the publish job uploads `github-pages` next to the
+          # copy left by the previous attempt. deploy-pages resolves the artifact
+          # by name and fails on the ambiguity ("Fetching artifact metadata
+          # failed"), so drop this run's copies before uploading again.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=github-pages&per_page=100" \
+            --jq ".artifacts[] | select(.workflow_run.id == $GITHUB_RUN_ID) | .id" |
+          while read -r id; do
+            [[ -z "$id" ]] && continue
+            echo "deleting github-pages artifact $id (run $GITHUB_RUN_ID)"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" >/dev/null
+          done
+
       # Pages artifacts replace the whole site: absorb the newest live-site
       # artifacts (union of what is/recently was published by both workflows),
       # then add this run's files — publishing can only ever grow the site.

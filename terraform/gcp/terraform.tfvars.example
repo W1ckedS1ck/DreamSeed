@@ -1,0 +1,8 @@
+project_id = "CHANGE-ME"
+
+# The one switch: false = trial (e2-medium, 40 GB, IPv4), true = Always Free
+# (e2-micro, 30 GB pd-standard, no IPv4, internet over the free IPv6).
+# free_tier = true
+
+# Rename to keep the old box while building a new one.
+# name = "dreamseed-gcp"

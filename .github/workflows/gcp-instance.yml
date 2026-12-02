@@ -1,0 +1,167 @@
+name: "[M] GCP Instance"
+
+# Terraform-only workflow for terraform/gcp — no deploy.sh target, no Ansible, no DNS.
+# It exists because the GCP root is a standalone experiment (ADR-009), not an environment:
+# one button applies or destroys the box, and GitHub Secrets + TFC hold everything needed.
+#
+# Required repository secrets:
+#   TF_API_TOKEN        — Terraform Cloud token (already used by the other workflows)
+#   GCP_PROJECT_ID      — the GCP project id
+#   GCP_SA_KEY          — service-account JSON with compute/iam/serviceusage admin on that project
+#   GCP_SSH_PUBLIC_KEY  — contents of ~/.ssh/Vitali.pub (installed for the ubuntu user)
+
+on:
+  # workflow_dispatch needs the file on the default branch, and main is protected by required
+  # checks. The push trigger is the way to run this from `dev` today: push a commit touching
+  # terraform/gcp with "[gcp-apply]" in its message. Destroy stays dispatch-only (it has a
+  # confirmation gate), so it waits until this file can land on main.
+  push:
+    branches: [dev]
+    paths:
+      - 'terraform/gcp/**'
+      - '.github/workflows/gcp-instance.yml'
+      - '.github/gcp-apply'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action'
+        required: true
+        type: choice
+        options: [apply, destroy]
+        default: apply
+      preset:
+        description: 'paid = trial credit (e2-medium + IPv4), free = Always Free (e2-micro, no IPv4)'
+        required: true
+        type: choice
+        options: [paid, free]
+        default: paid
+      confirm:
+        description: 'Destroy confirmation — type "destroy dev-gcp"'
+        required: false
+        type: string
+
+concurrency:
+  group: gcp-instance
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+  TF_WORKSPACE: gcp
+  TF_CLI_ARGS: "-no-color"
+
+jobs:
+  gcp:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message || '', '[gcp-apply]')
+    name: ${{ github.event_name == 'push' && 'push-apply' || inputs.action }} gcp
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # A push run always applies; only a manual run can destroy.
+      ACTION: ${{ github.event_name == 'push' && 'apply' || inputs.action }}
+      PRESET: ${{ github.event_name == 'push' && (vars.GCP_PRESET || 'paid') || inputs.preset }}
+      NAME: ${{ vars.GCP_NAME || 'dreamseed-gcp' }}
+      IMAGE: ${{ vars.GCP_IMAGE || 'ubuntu-os-cloud/ubuntu-2404-lts-amd64' }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup-terraform
+        with:
+          cli-config-credentials-token: ${{ secrets.TF_API_TOKEN }}
+
+      # init cannot pick a prefixed workspace that does not exist yet, so create it first.
+      - name: Ensure Terraform Cloud workspace
+        env:
+          TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          name="dreamseed-${TF_WORKSPACE}"
+          api="https://app.terraform.io/api/v2/organizations/DreamSeed/workspaces"
+          auth="$(mktemp)"
+          printf 'header = "Authorization: Bearer %s"\n' "$TF_API_TOKEN" >"$auth"
+          trap 'rm -f "$auth"' EXIT
+          if curl -sf --config "$auth" "$api/$name" >/dev/null; then
+            echo "workspace $name already exists"
+          else
+            echo "creating workspace $name (execution-mode: local)"
+            curl -sf -X POST "$api" --config "$auth" \
+              -H "Content-Type: application/vnd.api+json" \
+              -d "{\"data\":{\"type\":\"workspaces\",\"attributes\":{\"name\":\"$name\",\"execution-mode\":\"local\"}}}" >/dev/null
+          fi
+
+      - name: Terraform apply
+        if: env.ACTION == 'apply'
+        env:
+          TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          GCP_SSH_PUBLIC_KEY: ${{ secrets.GCP_SSH_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          # Inputs are untrusted: allowlist before they reach anything that runs.
+          case "$PRESET" in
+            paid) FREE_TIER=false ;;
+            free) FREE_TIER=true ;;
+            *) echo "::error::unexpected preset '$PRESET'"; exit 1 ;;
+          esac
+          [ -n "$GCP_PROJECT_ID" ] && [ -n "$GCP_SA_KEY" ] && [ -n "$GCP_SSH_PUBLIC_KEY" ] || {
+            echo "::error::GCP_PROJECT_ID / GCP_SA_KEY / GCP_SSH_PUBLIC_KEY secrets are required"
+            exit 1
+          }
+
+          printf '%s' "$GCP_SA_KEY" >"$RUNNER_TEMP/gcp.json"
+          chmod 600 "$RUNNER_TEMP/gcp.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/gcp.json"
+
+          terraform -chdir=terraform/gcp init -reconfigure -input=false
+          terraform -chdir=terraform/gcp apply -auto-approve -input=false \
+            -var "project_id=$GCP_PROJECT_ID" \
+            -var "ssh_public_key=$GCP_SSH_PUBLIC_KEY" \
+            -var "free_tier=$FREE_TIER" \
+            -var "name=$NAME" \
+            -var "image=$IMAGE"
+
+          ip="$(terraform -chdir=terraform/gcp output -raw ipv4)"
+          [ "$ip" = "null" ] && ip="$(terraform -chdir=terraform/gcp output -raw ipv6)"
+          {
+            echo "## GCP instance is up"
+            echo ""
+            echo "| field | value |"
+            echo "|---|---|"
+            echo "| ipv4 | \`$ip\` |"
+            echo "| preset | \`$PRESET\` |"
+            echo "| image | \`$IMAGE\` |"
+            echo "| ssh | \`ssh -i ~/.ssh/Vitali.pem ubuntu@$ip\` |"
+          } >>"$GITHUB_STEP_SUMMARY"
+          echo "::notice title=GCP instance::$ip — ssh -i ~/.ssh/Vitali.pem ubuntu@$ip"
+
+      - name: Terraform destroy
+        if: env.ACTION == 'destroy'
+        env:
+          TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          GCP_SSH_PUBLIC_KEY: ${{ secrets.GCP_SSH_PUBLIC_KEY }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM" != "destroy gcp" ]; then
+            echo "::error::refusing to destroy: type \"destroy dev-gcp\" in the confirm field"
+            exit 1
+          fi
+
+          printf '%s' "$GCP_SA_KEY" >"$RUNNER_TEMP/gcp.json"
+          chmod 600 "$RUNNER_TEMP/gcp.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/gcp.json"
+
+          terraform -chdir=terraform/gcp init -reconfigure -input=false
+          terraform -chdir=terraform/gcp destroy -auto-approve -input=false \
+            -var "project_id=$GCP_PROJECT_ID" \
+            -var "ssh_public_key=$GCP_SSH_PUBLIC_KEY"
+          echo "::notice title=GCP instance::destroyed"
