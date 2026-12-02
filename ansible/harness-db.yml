@@ -1,7 +1,7 @@
 ---
 # Stand harness (docs/gcp-sidecar.md): MariaDB only, no `restore` role, for hosts that
 # must not receive production dumps. Not part of the deploy path.
-- name: db stack harness (no restore)
+- name: DB stack harness (no restore)
   hosts: dreamseed
   become: false
   gather_facts: true
