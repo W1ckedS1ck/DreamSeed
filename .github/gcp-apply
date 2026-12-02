@@ -1,0 +1,5 @@
+Apply the GCP sidecar on the next push to dev.
+
+Touch this file (any content) and push with [gcp-apply] in the commit
+message: workflow_dispatch needs the workflow on the default branch, and
+main is protected, so this file is the run button for the dev branch.
