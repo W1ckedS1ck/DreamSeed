@@ -21,7 +21,7 @@ env:
   TERRAFORM_VERSION: "1.17.3"
   UV_VERSION: "0.13.13"
   BATS_VERSION: "1.13.0"
-  RENOVATE_VERSION: "45.15.3"
+  RENOVATE_VERSION: "45.16.1"
 
 jobs:
   shellcheck:
