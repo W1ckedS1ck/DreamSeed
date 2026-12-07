@@ -120,7 +120,7 @@ http() {
 
 # ---------------------------------------------------------------- outside-in
 outside_in() {
-    section "Outside-in — https://$DOMAIN (через Cloudflare)"
+    section "Outside-in — https://$DOMAIN (via Cloudflare)"
 
     # The six endpoints Better Stack / HetrixTools probe. A wrong code here is a real
     # outage symptom, so these fail rather than warn.
@@ -133,16 +133,16 @@ outside_in() {
         if [ "$code" = "$want" ]; then
             ok "$path → $code (${time}s)"
         else
-            fail "$path → $code, ожидали $want"
+            fail "$path → $code, expected $want"
         fi
         rm -f /tmp/verify_prod_body.$$
     done
 
     # Health endpoint body: 200 alone is not proof that the bot is alive.
     if [ "$(curl -sk -m 10 "https://$DOMAIN/bot-health" 2>/dev/null)" = "OK" ]; then
-        ok "/bot-health тело = OK"
+        ok "/bot-health body = OK"
     else
-        fail "/bot-health отдаёт не OK"
+        fail "/bot-health did not return OK"
     fi
 
     # Keyword + headers are checked on captured strings, not on a pipe: `grep -q` exits
@@ -151,9 +151,9 @@ outside_in() {
     local home
     home="$(curl -sk -m 20 "https://$DOMAIN/" 2>/dev/null)"
     if grep -qF "Garden of Dreamers" <<<"$home"; then
-        ok "главная содержит ключевое слово монитора"
+        ok "homepage contains the monitor keyword"
     else
-        fail "на главной нет 'Garden of Dreamers' (монитор Better Stack покраснеет)"
+        fail "homepage is missing 'Garden of Dreamers' (Better Stack monitor will turn red)"
     fi
 
     # www must 301 to the apex, never 522/404 (Cloudflare Full(strict) needs the SAN).
@@ -163,7 +163,7 @@ outside_in() {
     if [ "$www_code" = "301" ] && [ "$www_loc" = "https://$DOMAIN/" ]; then
         ok "www.$DOMAIN → 301 https://$DOMAIN/"
     else
-        fail "www.$DOMAIN → $www_code $www_loc (ожидали 301 на apex)"
+        fail "www.$DOMAIN → $www_code $www_loc (expected 301 to apex)"
     fi
 
     # Certificate: expiry and SAN. The apex is served by Cloudflare, so read the origin
@@ -178,24 +178,24 @@ outside_in() {
         if [ -n "$end_epoch" ]; then
             days=$(((end_epoch - now_epoch) / 86400))
             if [ "$days" -lt 14 ]; then
-                fail "TLS истекает через $days дн. — продление не работает"
+                fail "TLS expires in $days days — renewal is not working"
             elif [ "$days" -lt 30 ]; then
-                warn "TLS истекает через $days дн."
+                warn "TLS expires in $days days"
             else
-                ok "TLS действителен $days дн."
+                ok "TLS valid for $days days"
             fi
         fi
     else
-        warn "не удалось прочитать TLS-сертификат"
+        warn "could not read the TLS certificate"
     fi
 
     local san
     san="$(echo | openssl s_client -servername "$DOMAIN" -connect "$DOMAIN:443" 2>/dev/null |
         openssl x509 -noout -ext subjectAltName 2>/dev/null | grep -c "$DOMAIN")"
     if [ "${san:-0}" -ge 1 ]; then
-        ok "SAN содержит $DOMAIN"
+        ok "SAN contains $DOMAIN"
     else
-        warn "в SAN нет $DOMAIN (проверь сертификат)"
+        warn "SAN is missing $DOMAIN (check the certificate)"
     fi
 
     # DNS: both names must land on the same edge, otherwise www caching/certs diverge.
@@ -204,12 +204,12 @@ outside_in() {
     a_www="$(dig +short "www.$DOMAIN" 2>/dev/null | sort | tr '\n' ' ')"
     if [ -n "$a_apex" ] && [ -n "$a_www" ]; then
         if [ "$a_apex" = "$a_www" ]; then
-            ok "DNS: apex и www на одном крае ($(echo "$a_apex" | wc -w | tr -d ' ') IP)"
+            ok "DNS: apex and www on the same edge ($(echo "$a_apex" | wc -w | tr -d ' ') IP)"
         else
-            warn "DNS: apex и www различаются (apex ${a_apex:-—} / www ${a_www:-—})"
+            warn "DNS: apex and www differ (apex ${a_apex:-—} / www ${a_www:-—})"
         fi
     else
-        fail "DNS: один из хостов не резолвится"
+        fail "DNS: one of the hosts does not resolve"
     fi
 
     # Edge IPs are identical for every proxied record, so the check above cannot
@@ -236,20 +236,20 @@ outside_in() {
         }
 
         if [ -z "$zone_id" ]; then
-            warn "DNS origin: не удалось получить zone id (проверь CLOUDFLARE_API_TOKEN)"
+            warn "DNS origin: could not get zone id (check CLOUDFLARE_API_TOKEN)"
         elif ! apex_origin="$(cf_a "$DOMAIN")"; then
-            warn "DNS origin: Cloudflare API не отдал A-записи $DOMAIN"
+            warn "DNS origin: Cloudflare API returned no A records for $DOMAIN"
         elif ! www_origin="$(cf_a "www.$DOMAIN")"; then
-            warn "DNS origin: Cloudflare API не отдал A-записи www.$DOMAIN"
+            warn "DNS origin: Cloudflare API returned no A records for www.$DOMAIN"
         elif [ -z "$www_origin" ]; then
-            info "DNS origin: A-записи www.$DOMAIN нет (алиас не настроен)"
+            info "DNS origin: no A record for www.$DOMAIN (alias not configured)"
         elif [ "$apex_origin" = "$www_origin" ]; then
-            ok "DNS origin: apex и www указывают на один origin ($(printf '%s' "$apex_origin" | tr '\n' ' '))"
+            ok "DNS origin: apex and www point to the same origin ($(printf '%s' "$apex_origin" | tr '\n' ' '))"
         else
-            fail "DNS origin: apex и www расходятся (apex ${apex_origin:-—} / www ${www_origin:-—})"
+            fail "DNS origin: apex and www differ (apex ${apex_origin:-—} / www ${www_origin:-—})"
         fi
     else
-        info "DNS origin: CLOUDFLARE_API_TOKEN не задан — проверка origin пропущена"
+        info "DNS origin: CLOUDFLARE_API_TOKEN not set — origin check skipped"
     fi
 
     # Edge headers: cheap regression guard for the CSP/HSTS work in PR #301.
@@ -259,9 +259,9 @@ outside_in() {
         grep -qi "^$h:" <<<"$headers" || missing="$missing $h"
     done
     if [ -z "$missing" ]; then
-        ok "security-заголовки на месте (HSTS, CSP, nosniff)"
+        ok "security headers present (HSTS, CSP, nosniff)"
     else
-        warn "не хватает заголовков:$missing"
+        warn "missing headers:$missing"
     fi
 }
 
@@ -269,24 +269,24 @@ outside_in() {
 # The section that matters while hand-editing web_root: who owns the file, whether the
 # site can still write next to it, and whether clients will actually see the new bytes.
 www_edits() {
-    section "Правки в $WEB_ROOT за '$SINCE' (без кэшей)"
+    section "Edits in $WEB_ROOT since '$SINCE' (excluding caches)"
 
     local listing
     listing="$(ssh_prod "sudo find $WEB_ROOT -xdev -type f -newermt '$SINCE' \
         ! -path '*/core/cache/*' ! -path '*/core/backup/*' ! -path '*/tiles/*' \
         -printf '%s|%u:%g|%m|%p\n' 2>/dev/null" </dev/null)" || {
-        fail "ssh $HOST недоступен"
+        fail "ssh $HOST unreachable"
         return
     }
 
     if [ -z "$listing" ]; then
-        info "изменённых файлов нет — проверять нечего"
+        info "no changed files — nothing to check"
         return
     fi
 
     local count size owner mode path bad_owner=0 world_w=0
     count="$(printf '%s\n' "$listing" | wc -l | tr -d ' ')"
-    info "изменено файлов: $count"
+    info "changed files: $count"
 
     local html
     html="$(curl -sk -m 20 "https://$DOMAIN/" 2>/dev/null)"
@@ -312,20 +312,20 @@ www_edits() {
     done <<<"$listing"
 
     if [ "$bad_owner" -eq 0 ]; then
-        ok "владельцы файлов в порядке (www-data или root:www-data)"
+        ok "file owners are correct (www-data or root:www-data)"
     else
-        fail "$bad_owner файл(ов) не под www-data — MODX не сможет писать рядом: sudo chown www-data:www-data <файл>"
+        fail "$bad_owner file(s) not owned by www-data — MODX cannot write alongside: sudo chown www-data:www-data <file>"
     fi
-    [ "$world_w" -eq 0 ] && ok "нет world-writable файлов" || fail "$world_w world-writable файл(ов)"
+    [ "$world_w" -eq 0 ] && ok "no world-writable files" || fail "$world_w world-writable file(s)"
 
     # PHP syntax before traffic finds it.
     if [ -n "$php_files" ]; then
         local lint_out
         lint_out="$(ssh_prod "for f in $php_files; do sudo -u www-data php -l \"\$f\" 2>&1; done" </dev/null)"
         if grep -q "Parse error" <<<"$lint_out"; then
-            fail "php -l нашёл синтаксическую ошибку: $(echo "$lint_out" | grep -m1 -i 'error')"
+            fail "php -l found a syntax error: $(echo "$lint_out" | grep -m1 -i 'error')"
         else
-            ok "php -l: ошибок нет ($(echo "$php_files" | wc -w | tr -d ' ') файл(ов))"
+            ok "php -l: no errors ($(echo "$php_files" | wc -w | tr -d ' ') file(s))"
         fi
     fi
 
@@ -340,19 +340,19 @@ www_edits() {
         # Static assets are immutable for 30 days at the edge: without a version the
         # old copy lives on in every browser that already has it.
         if grep -qF "$base?v=" <<<"$html"; then
-            ok "$base подключён с версией (?v=…)"
+            ok "$base is loaded with a version (?v=…)"
         elif grep -qF "$base" <<<"$html"; then
-            warn "$base подключён БЕЗ ?v= — верни кэш-версию, иначе 30-дневный immutable кэш отдаст старое"
+            warn "$base is loaded WITHOUT ?v= — bump the cache version, otherwise the 30-day immutable cache will serve stale bytes"
         else
-            info "$base не найден на главной (проверь страницу, где он используется)"
+            info "$base not found on the homepage (check the page where it is used)"
         fi
         served="$(curl -sk -m 20 "https://$DOMAIN/$asset" 2>/dev/null | stdin_md5)"
         disk="$(printf '%s\n' "$disk_sums" | awk -v n="$WEB_ROOT/$asset" '$2 == n {print $1; exit}')"
         if [ -n "$served" ] && [ -n "$disk" ]; then
             if [ "$served" = "$disk" ]; then
-                ok "$base отдаётся наружу байт-в-байт"
+                ok "$base is served byte-for-byte"
             else
-                warn "$base наружу ≠ на диске (кэш края/браузера; подними ?v= или purge)"
+                warn "$base served bytes ≠ disk bytes (edge/browser cache; bump ?v= or purge)"
             fi
         fi
     done
@@ -360,7 +360,7 @@ www_edits() {
 
 # ---------------------------------------------------------------- drift
 drift() {
-    section "Дрейф: репозиторий ↔ $SCRIPTS_REMOTE"
+    section "Drift: repository ↔ $SCRIPTS_REMOTE"
 
     # Only the files the backup role actually uploads: comparing the whole scripts/ dir
     # would flag every local-only tool (lint.sh, this script, ...) — noise, not drift.
@@ -370,7 +370,7 @@ drift() {
         grep -E '^[[:space:]]+- [a-zA-Z0-9_.]+$' | sed -E 's/^[[:space:]]+- //' | head -20)"
 
     if [ -z "$upload_list" ]; then
-        warn "не удалось прочитать upload-список из роли backup"
+        warn "could not read the upload list from the backup role"
         return
     fi
 
@@ -385,27 +385,27 @@ drift() {
         remote_sum="$(printf '%s\n' "$remote_sums" | awk -v n="$f" '$2 == n {print $1; exit}')"
         if [ -z "$remote_sum" ]; then
             missing=$((missing + 1))
-            printf '  %s·%s %-28s нет на сервере\n' "$D" "$N" "$f"
+            printf '  %s·%s %-28s missing on server\n' "$D" "$N" "$f"
             continue
         fi
         local_sum="$(local_md5 "$REPO_DIR/scripts/$f")"
         if [ "$remote_sum" != "$local_sum" ]; then
             differing=$((differing + 1))
-            printf '  %s·%s %-28s отличается (на сервере своя версия)\n' "$D" "$N" "$f"
+            printf '  %s·%s %-28s differs (server has its own version)\n' "$D" "$N" "$f"
         fi
     done
 
     if [ "$differing" -eq 0 ] && [ "$missing" -eq 0 ]; then
-        ok "все $total задеплоенных скриптов совпадают с репозиторием"
+        ok "all $total deployed scripts match the repository"
     else
-        [ "$differing" -gt 0 ] && warn "$differing из $total скриптов отличаются — обновит ближайший деплой (не ошибка, но знай)"
-        [ "$missing" -gt 0 ] && warn "$missing скриптов из upload-списка нет на сервере"
+        [ "$differing" -gt 0 ] && warn "$differing of $total scripts differ — next deploy will update them (not an error, but note it)"
+        [ "$missing" -gt 0 ] && warn "$missing scripts from the upload list are missing on the server"
     fi
 }
 
 # ---------------------------------------------------------------- server audit
 server_audit() {
-    section "Серверный аудит (audit_deep.sh)"
+    section "Server audit (audit_deep.sh)"
 
     local out rc
     out="$(ssh_prod "cd $SCRIPTS_REMOTE && sudo bash audit_deep.sh 2>&1; echo \"__EXIT__\$?\"" </dev/null)"
@@ -416,7 +416,7 @@ server_audit() {
     local ok_count
     ok_count="$(printf '%s' "$out" | grep -cE '^\s*(✓|✔)' || true)"
     if [ "${rc:-1}" -eq 0 ]; then
-        ok "audit_deep.sh: $ok_count проверок, 0 fail (exit $rc)"
+        ok "audit_deep.sh: $ok_count checks, 0 fail (exit $rc)"
     else
         fail "audit_deep.sh: exit $rc"
         printf '%s\n' "$out" | grep -E '^\s*(✗|⚠|✘)' | head -10 | sed 's/^/     /'
@@ -426,7 +426,7 @@ server_audit() {
 printf '%s═══ verify_prod ═══%s  host=%s domain=%s\n' "$C" "$N" "$HOST" "$DOMAIN"
 
 if ! ssh_prod "true" </dev/null 2>/dev/null; then
-    fail "ssh $HOST недоступен — внешние проверки продолжатся, серверные нет"
+    fail "ssh $HOST unreachable — external checks continue, server checks skipped"
     RUN_AUDIT=0
 fi
 
@@ -438,13 +438,13 @@ www_edits
 # tempfile cleanup (the body file is recreated per request)
 rm -f /tmp/verify_prod_body.$$
 
-printf '\n%s═══ ИТОГ ═══%s\n' "$C" "$N"
+printf '\n%s═══ TOTAL ═══%s\n' "$C" "$N"
 if [ "$fails" -eq 0 ] && [ "$warns" -eq 0 ]; then
-    printf '  %s✓ всё чисто%s\n\n' "$G" "$N"
+    printf '  %s✓ all clean%s\n\n' "$G" "$N"
 elif [ "$fails" -eq 0 ]; then
-    printf '  %s⚠%s предупреждений: %s, ошибок нет\n\n' "$Y" "$N" "$warns"
+    printf '  %s⚠%s warnings: %s, no errors\n\n' "$Y" "$N" "$warns"
 else
-    printf '  %s✗%s ошибок: %s, предупреждений: %s\n\n' "$R" "$N" "$fails" "$warns"
+    printf '  %s✗%s errors: %s, warnings: %s\n\n' "$R" "$N" "$fails" "$warns"
 fi
 
 exit "$fails"
