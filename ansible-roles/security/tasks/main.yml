@@ -68,6 +68,58 @@
     key: "{{ item }}"
   loop: "{{ additional_ssh_keys | default([]) }}"
 
+- name: Read ubuntu authorized keys
+  become: true
+  ansible.builtin.slurp:
+    src: /home/ubuntu/.ssh/authorized_keys
+  register: ubuntu_authorized_keys_raw
+
+# cloud-init copies the Hetzner root key and then appends the additional
+# secrets, so the same key can land in the file two or three times. Keep one
+# copy per line; the guard below prevents ever writing an empty file.
+- name: Assert authorized keys survive deduplication
+  ansible.builtin.assert:
+    that:
+      - (ubuntu_authorized_keys_raw.content | b64decode).splitlines() | unique | list | length > 0
+    fail_msg: "authorized_keys would become empty — refusing to rewrite it"
+
+- name: Deduplicate ubuntu authorized keys
+  become: true
+  ansible.builtin.copy:
+    dest: /home/ubuntu/.ssh/authorized_keys
+    content: >-
+      {{ (ubuntu_authorized_keys_raw.content | b64decode).splitlines() | unique | join('\n') + '\n' }}
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+
+# PermitRootLogin no makes this key unusable; leaving it only increases the
+# value of a root-owned key if SSH policy is ever relaxed by mistake.
+- name: Remove unused root authorized keys
+  become: true
+  ansible.builtin.file:
+    path: /root/.ssh/authorized_keys
+    state: absent
+
+# --- Sudo hygiene ---
+- name: Drop the cloud-init sudo duplicate for ubuntu
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/sudoers.d/90-cloud-init-users
+    regexp: '^ubuntu\s'
+    state: absent
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Keep one managed sudo rule with strict permissions
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/99-ubuntu
+    content: "ubuntu ALL=(ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
 # --- Fail2ban ---
 - name: Deploy custom MODX admin filter
   become: true

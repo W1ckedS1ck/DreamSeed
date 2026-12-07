@@ -7,16 +7,30 @@ if ! id ubuntu &>/dev/null; then
 fi
 
 # --- SSH keys (before set -e so hostnamectl can't break auth) ---
-# Hetzner injects ssh_keys for root only; make ubuntu inherit them
+# Hetzner injects ssh_keys for root only; make ubuntu inherit them.
+# Root SSH is disabled below, so drop the root copy after transferring it:
+# a dead key in /root only widens the blast radius.
 mkdir -p /home/ubuntu/.ssh
 if [[ -f /root/.ssh/authorized_keys ]]; then
-  cp /root/.ssh/authorized_keys /home/ubuntu/.ssh/authorized_keys
+  cat /root/.ssh/authorized_keys >> /home/ubuntu/.ssh/authorized_keys
+  rm -f /root/.ssh/authorized_keys
 fi
 %{if length(additional_ssh_keys) > 0~}
 %{for key in additional_ssh_keys~}
 echo '${base64encode(key)}' | base64 -d 2>/dev/null >> /home/ubuntu/.ssh/authorized_keys && echo '' >> /home/ubuntu/.ssh/authorized_keys
 %{endfor~}
 %{endif~}
+# Hetzner's key + additional secrets often carry the same public key two or
+# three times. One copy per key is enough; never truncate the live file unless
+# the deduplicated copy is non-empty (that would lock everyone out).
+if [[ -s /home/ubuntu/.ssh/authorized_keys ]]; then
+  awk 'NF && !seen[$0]++' /home/ubuntu/.ssh/authorized_keys > /home/ubuntu/.ssh/authorized_keys.dedup
+  if [[ -s /home/ubuntu/.ssh/authorized_keys.dedup ]]; then
+    mv /home/ubuntu/.ssh/authorized_keys.dedup /home/ubuntu/.ssh/authorized_keys
+  else
+    rm -f /home/ubuntu/.ssh/authorized_keys.dedup
+  fi
+fi
 chmod 600 /home/ubuntu/.ssh/authorized_keys
 chown -R ubuntu:ubuntu /home/ubuntu/.ssh
 
