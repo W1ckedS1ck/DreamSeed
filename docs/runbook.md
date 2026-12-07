@@ -16,6 +16,8 @@
 - [Layer 3: Script Direct Alerts (S1–S2)](#-layer-3-script-direct-alerts)
 - [Layer 4: CI/CD & Infrastructure Alerts (D1)](#-layer-4-cicd-and-infrastructure-alerts)
 - [Quick Reference — What to do first](#quick-reference--what-to-do-first)
+- [Public runbook: GCP dev stand](#public-runbook-gcp-dev-stand)
+- [Public runbook: Cloudflare cache purge after deploy](#public-runbook-cloudflare-cache-purge-after-deploy)
 - [Emergency contacts](#emergency-contacts)
 - [Last resort — full restore](#last-resort--full-restore)
 
@@ -1783,6 +1785,62 @@ ssh prod "rclone delete gdrive-crypt:DreamSeed/backups/old_file --dry-run 2>&1"
 ```
 
 **Note:** Non-prod environments (dev-aws, dev-hetz, cloudflare) also run drift detection but only notify in Telegram. Prod drift fails the job and notifies Telegram; there is no separate email escalation.
+
+---
+
+## Public runbook: GCP dev stand
+
+The `[M] GCP Instance` workflow (`.github/workflows/gcp-instance.yml`) manages one disposable
+Terraform-only VM in `terraform/gcp/`. It is **not** an environment: no `deploy.sh` target, no DNS
+record, no automatic app deploy, and nothing on the box is a source of truth (ADR-009,
+`docs/gcp-sidecar.md`). Required repo secrets are `TF_API_TOKEN`, `GCP_PROJECT_ID`, `GCP_SA_KEY` and
+`GCP_SSH_PUBLIC_KEY` (names only). `GCP_IMAGE` is the one defined GCP repo variable; `GCP_PRESET`
+and `GCP_NAME` fall back to `paid` and `dreamseed-gcp`.
+
+**Apply** — from `main` (the workflow is on the default branch):
+
+```bash
+gh workflow run gcp-instance.yml --ref main -f action=apply -f preset=paid
+```
+
+Or from `dev`: the HEAD commit must touch `terraform/gcp/**`,
+`.github/workflows/gcp-instance.yml` or `.github/gcp-apply` **and** contain `[gcp-apply]` in its
+message. A bare empty commit does not fire the workflow. The run summary prints the IP and SSH
+command. Push runs always apply.
+
+**Destroy** — dispatch from `main` only:
+
+```bash
+gh workflow run gcp-instance.yml --ref main -f action=destroy -f confirm="destroy gcp"
+```
+
+The gate compares `CONFIRM` to the literal `destroy gcp` (`gcp-instance.yml:154`). The workflow's
+input description and error text say `destroy dev-gcp`; that text is stale — use the value the
+code checks. Destroy runs `terraform destroy -auto-approve` in the `dreamseed-gcp` Terraform Cloud
+workspace. No Compute API deletion from `dev` is needed.
+
+---
+
+## Public runbook: Cloudflare cache purge after deploy
+
+The only purge automation in tracked `.github/` is the step named **Purge Cloudflare cache** in
+`.github/workflows/deploy.yml:223-264`. Verified behaviour:
+
+- Runs after a successful `action=deploy` (not destroy); `continue-on-error: true`, so a purge
+  failure does not fail the deploy.
+- Uses `CLOUDFLARE_API_TOKEN` to resolve the zone by name, then POSTs
+  `{"purge_everything":true}` — a **full-zone** purge, not a URL-specific one.
+- Zone mapping: `prod` / `prod-hetz` / `prod-aws` → `dreamseed.online`; `dev` / `dev-hetz` /
+  `dev-aws` → `vitalikuts.online`. Unknown environments and a missing token are skipped with a
+  warning.
+- Check the step output (`{success, errors}`) in the run. There is no separate purge workflow or
+  purge script in `.github/` (verified by searching `purge_cache` / `purge_everything` across the
+  repository).
+
+For a _targeted_ purge (e.g. after deleting sensitive files from the webroot, where the edge can
+keep serving stale HIT copies), there is no tracked workflow or script — use the Cloudflare
+dashboard/API manually and escalate if unsure. Do not assume the deploy step's full-zone purge is a
+targeted purge.
 
 ---
 

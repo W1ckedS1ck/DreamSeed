@@ -20,7 +20,7 @@ The `.env Parser Contract` job runs both the fixture contract (`scripts/check_en
 | 2 | **ruff** | local + CI (pre-commit) | every `.py` in the repo (`ruff check .`) + formatter (`ruff format --check .`); rules in `ruff.toml` | Python |
 | 2b | **mypy** | local + CI | `mypy.ini`: `scripts/`, `lib/`, `.github/actions/`, `docs/codemap/`, `tests/`; `check_untyped_defs` on | Python |
 | 3 | **ansible-lint** | local + CI | `ansible/playbook-*.yml`, `ansible-roles/*/tasks/*.yml` | YAML/Ansible |
-| 4 | **tflint** | local + CI | `terraform/aws/*.tf`, `terraform/hetzner/*.tf`, `terraform/grafana/*.tf`, `terraform/cloudflare/*.tf` | HCL/Terraform |
+| 4 | **tflint** | local + CI | `terraform/aws/*.tf`, `terraform/hetzner/*.tf`, `terraform/grafana/*.tf`, `terraform/cloudflare/*.tf`, `terraform/gcp/*.tf` | HCL/Terraform |
 | 5 | **terraform validate** | CI | `*.tf` syntax | HCL |
 | 6 | **Trivy** | CI | Security misconfigurations in `terraform/` | IaC Security |
 | 7 | **gitleaks** | CI | Secret scanning across full git history | Git |
@@ -35,7 +35,7 @@ The `.env Parser Contract` job runs both the fixture contract (`scripts/check_en
 | 16 | **Secrets audit** | local + CI | `.gitignore` excludes (`secrets/`, `.env`), `secrets/` not tracked in git, no hardcoded-secret patterns in tracked files | Secrets |
 | 17 | **Deploy Check** | CI | real `deploy.sh -c` smoke test (env parse, vault, playbook syntax) | orchestration |
 | 18 | **Env parser contract** | local + CI | `scripts/check_env_contract.sh` — all 3 .env parsers produce identical output on contract fixtures (`tests/env/`); run before editing `lib/env.sh`, `scripts/common_functions.sh` or `scripts/env_loader.py` | bash+python |
-| 19 | **terraform-docs** | local (pre-commit) | regenerates per-root `terraform/<root>/README.md` from module docs; one hook per root (aws/hetzner/grafana/cloudflare), graceful skip when binary is absent | HCL → Markdown |
+| 19 | **terraform-docs** | local (pre-commit) | regenerates per-root `terraform/<root>/README.md` from module docs; five hooks, one per root (aws/hetzner/grafana/cloudflare/gcp), graceful skip when binary is absent | HCL → Markdown |
 | 20 | **bats** | local + CI | `tests/bats/*.bats` — unit tests for pure helpers in `lib/` and `scripts/common_functions.sh` (arg parsing, target resolution, `.env` parsing, formatting) | Bash |
 
 ---
@@ -155,7 +155,7 @@ contract and the lint itself, `telegram_bot.py` is network-bound).
 
 ### 19. terraform-docs (Terraform)
 
-**Type:** documentation generator, run as a pre-commit hook (one per root: aws/hetzner/grafana/cloudflare).
+**Type:** documentation generator, run as a pre-commit hook (one per root: aws/hetzner/grafana/cloudflare/gcp).
 **Purpose:** keeps `terraform/<root>/README.md` in sync with variables/outputs/resources. Gracefully skips when the binary is absent.
 
 ### 20. bats (Bash)

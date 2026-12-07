@@ -1,7 +1,9 @@
 # GitHub Secrets Reference
 
-Complete inventory of all GitHub Secrets in the [`DreamSeed`](https://github.com/W1ckedS1ck/DreamSeed) repository.
+Inventory of the GitHub Secrets and Actions Variables used by the workflows in the [`DreamSeed`](https://github.com/W1ckedS1ck/DreamSeed) repository. Names only — values are never documented.
 
+> **Scope (verified 2026-12-07):** the API reports **54 secrets, all repository-level; 0 environment-scoped**. Environment-scoped secrets are a separate proposal; this page records the current state only.
+>
 > Continuously updated — see [Releases](https://github.com/W1ckedS1ck/DreamSeed/releases) for the changelog.
 
 ---
@@ -40,6 +42,12 @@ These are set as GitHub Actions **Variables**, not Secrets. They are not sensiti
 | `LOKI_USERNAME` | Loki username — numeric instance ID of the **dev** stack's Loki | `deploy.yml` |
 | `LOKI_URL_PROD` | Loki push endpoint for the **prod** stack (`logs-prod-036`) | `deploy.yml` |
 | `LOKI_USERNAME_PROD` | Loki instance ID of the **prod** stack (`1630689`) | `deploy.yml` |
+| `GCP_IMAGE` | Source image for the GCP dev stand (repository variable; overrides the workflow fallback) | `gcp-instance.yml` |
+
+`GCP_PRESET` and `GCP_NAME` are **not defined** as repository variables. The workflow uses their
+fallbacks: `vars.GCP_PRESET || 'paid'` and `vars.GCP_NAME || 'dreamseed-gcp'`
+(`.github/workflows/gcp-instance.yml:65-67`). Setting either variable changes behaviour without a
+code change, so their absence is the current, verified state.
 
 ---
 
@@ -85,6 +93,23 @@ These are set as GitHub Actions **Variables**, not Secrets. They are not sensiti
 |--------|--------|---------|---------|
 | `HCLOUD_TOKEN` | dev-hetz | Hetzner Cloud API token | `deploy.yml`, `test-restore.yml`, `drift-detection.yml`, `terraform-apply.yml`, `ci.yml` |
 | `PROD_HETZ_HCLOUD_TOKEN` | prod-hetz | Hetzner Cloud API token | `deploy.yml`, `drift-detection.yml`, `terraform-apply.yml` |
+
+---
+
+## GCP (dev stand only)
+
+Required **only** for the standalone GCP sidecar workflow (`.github/workflows/gcp-instance.yml`),
+not for any `deploy.sh` target. They are repo-level secrets, like every other secret here.
+
+| Secret | Purpose | Used in |
+|--------|---------|---------|
+| `GCP_PROJECT_ID` | GCP project id passed to Terraform as `project_id` | `gcp-instance.yml` (apply + destroy) |
+| `GCP_SA_KEY` | Service-account JSON with compute/IAM/serviceusage admin on that project; written to a `0600` file on the runner | `gcp-instance.yml` (apply + destroy) |
+| `GCP_SSH_PUBLIC_KEY` | Public key content installed for the `ubuntu` user on the stand | `gcp-instance.yml` (apply + destroy) |
+
+The same workflow also needs the already-listed `TF_API_TOKEN` (Terraform Cloud). `GCP_IMAGE`,
+`GCP_PRESET` and `GCP_NAME` are **variables**, not secrets — see the Variables section above for
+which one is actually defined. See [docs/gcp-sidecar.md](gcp-sidecar.md) and ADR-009.
 
 ---
 

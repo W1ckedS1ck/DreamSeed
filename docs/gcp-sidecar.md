@@ -9,7 +9,8 @@ Two jobs it does cover:
 1. **Out-of-band probing.** A cheap host that is not Cloudflare and not Hetzner can answer "is the
    site up" from a different network than the one that runs it.
 2. **Restore rehearsal on another provider.** The weekly `test-restore` drill rebuilds a Hetzner
-   server; this box is the only place where a restore is executed somewhere else.
+   server; this box is the only place where a restore onto another provider has been executed —
+   once, on 2026-12-02 (not a scheduled drill; ADR-009).
 
 It doubles as a throwaway stand for testing a new OS release against the real playbooks.
 
@@ -21,13 +22,22 @@ It doubles as a throwaway stand for testing a new OS release against the real pl
 | `free` | e2-micro (2 shared vCPU / 1 GB), 30 GB pd-standard, **no IPv4**, free external IPv6 | $0, ~1 GB of egress/month |
 
 The switch is one flag (`free_tier`) — `paid` in the workflow is `preset=paid`, free is
-`preset=free` or the repo variable `GCP_PRESET=free`. Renaming the instance is `GCP_NAME`.
+`preset=free` or the (currently unset) repo variable `GCP_PRESET=free`. The only GCP variable
+actually defined in the repository is `GCP_IMAGE`; `GCP_PRESET` and `GCP_NAME` are undefined and
+fall back to `paid` and `dreamseed-gcp` respectively (`.github/workflows/gcp-instance.yml:65-67`).
 
 ## Running it
 
 ```bash
-# 1. create / update (workflow_dispatch from main, or a push with the marker on dev)
-git commit --allow-empty -m "ci(gcp): apply [gcp-apply]"   # plus a touch of .github/gcp-apply
+# 1a. create / update from main (the workflow is on the default branch)
+gh workflow run gcp-instance.yml --ref main -f action=apply -f preset=paid
+
+# 1b. or from dev: the push must BOTH touch a watched path AND carry the marker
+#     in the HEAD commit message. Watched paths: terraform/gcp/**, the workflow
+#     itself, or .github/gcp-apply. A bare empty commit alone does NOT fire it.
+printf '%s\n' "$(date -u +%FT%TZ)" >> .github/gcp-apply   # tracked marker — content must change
+git add .github/gcp-apply
+git commit -m "ci(gcp): apply [gcp-apply]"
 gh run list --workflow=gcp-instance.yml --limit 1          # the run summary prints the IP
 
 # 2. inventory — one host, the name the playbooks expect
@@ -56,6 +66,11 @@ ANSIBLE_FACT_CACHING=memory ansible-playbook -i /tmp/hosts-dev-gcp.yml playbook-
   -e php_version=8.5 --skip-tags restore
 ```
 
+The push trigger is exact: the commit must land on `dev`, touch `terraform/gcp/**`,
+`.github/workflows/gcp-instance.yml` or `.github/gcp-apply`, **and** its HEAD commit message must
+contain `[gcp-apply]`. A bare `--allow-empty` commit touches none of those paths, so it does not
+start a run. Push runs always apply; `destroy` is only available through `workflow_dispatch`.
+
 `ANSIBLE_FACT_CACHING=memory` is not optional: the fact cache is keyed by host name, the host is
 called `dreamseed` in every inventory, and a cached `php_version` from Hetzner would silently
 configure the wrong PHP tree here.
@@ -69,7 +84,9 @@ with access to that data; decide explicitly before running it.
 
 ## What was verified (2026-12-02)
 
-Ubuntu 26.04.1 from the `ubuntu-2604-lts-amd64` image, MODX restored from that day's backup:
+One-off verification, not a scheduled rehearsal: Ubuntu 26.04.1 from the `ubuntu-2604-lts-amd64`
+image, MODX restored from that day's backup (the routine procedure above deliberately uses
+`--skip-tags restore`):
 
 | Check | Result |
 |---|---|
@@ -107,9 +124,19 @@ one is absent.
 
 ## Teardown
 
-`workflow_dispatch` is only available for a workflow that exists on the default branch, and `main`
-is protected — so from `dev` the box is deleted through the Compute API and the next apply recreates
-it. Once this workflow lands on `main`, `action=destroy` (with the typed confirmation) is the way.
+`.github/workflows/gcp-instance.yml` **is already on `main`** (verified 2026-12-07), so
+`workflow_dispatch` is available there. Destroy runs from `main` only; the push trigger on `dev`
+never destroys:
+
+```bash
+gh workflow run gcp-instance.yml --ref main -f action=destroy -f confirm="destroy gcp"
+```
+
+The confirmation gate compares `CONFIRM` to the literal string `destroy gcp`
+(`gcp-instance.yml:154`). Note the workflow's input description and its error message both say
+`destroy dev-gcp`; that text is stale — use the value the code actually checks. Destruction removes
+the VM and firewall rules via `terraform destroy -auto-approve` in the `dreamseed-gcp` Terraform
+Cloud workspace. There is no need to delete the box through the Compute API from `dev`.
 
 Nothing on the box is a source of truth: the project files and DB come from the backup archive, and
 the Terraform state lives in `dreamseed-gcp`.
