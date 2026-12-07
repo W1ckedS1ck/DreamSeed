@@ -162,13 +162,19 @@ def find_violations(
             f"(ref_name.include must contain {DEFAULT_BRANCH_REF} or "
             "the default branch, and not exclude it)"
         )
-    actors = ruleset.get("bypass_actors")
-    if not isinstance(actors, list):
-        violations.append("ruleset has no valid bypass_actors list")
-    elif actors:
-        violations.append(
-            f"ruleset has {len(actors)} bypass actor(s); bypass_actors must be empty"
-        )
+    # GitHub hides bypass_actors from tokens without Administration:read. The
+    # default GITHUB_TOKEN in ci.yml is contents:read, so the field may be
+    # absent from an otherwise valid detail response — do not fail on that.
+    # A visible-but-wrong value still fails, and the daily GitHub Posture job
+    # (which has a read-only fine-grained token) checks bypass actors too.
+    if "bypass_actors" in ruleset:
+        actors = ruleset["bypass_actors"]
+        if not isinstance(actors, list):
+            violations.append("ruleset has no valid bypass_actors list")
+        elif actors:
+            violations.append(
+                f"ruleset has {len(actors)} bypass actor(s); bypass_actors must be empty"
+            )
     parameters = _status_checks_parameters(ruleset)
     if parameters.get("strict_required_status_checks_policy") is not True:
         violations.append("strict_required_status_checks_policy is not enabled")
@@ -202,6 +208,11 @@ def main() -> int:
             else fetch_default_branch(repo, token)
         )
         violations = find_violations(ruleset, expected, default_branch)
+        if "bypass_actors" not in ruleset:
+            print(
+                "note: bypass_actors is not exposed to this token; "
+                "the daily GitHub Posture job checks it instead"
+            )
     except (OSError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

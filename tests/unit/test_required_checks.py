@@ -99,6 +99,13 @@ def test_bypass_actors_must_be_empty() -> None:
     assert crc.find_violations(live_ruleset(), EXPECTED, DEFAULT_BRANCH) == []
 
 
+def test_absent_bypass_actors_field_is_tolerated() -> None:
+    """GITHUB_TOKEN without Administration:read cannot see this field."""
+    ruleset = live_ruleset()
+    del ruleset["bypass_actors"]
+    assert crc.find_violations(ruleset, EXPECTED, DEFAULT_BRANCH) == []
+
+
 def test_malformed_bypass_actors_is_a_violation() -> None:
     ruleset = live_ruleset()
     ruleset["bypass_actors"] = None
