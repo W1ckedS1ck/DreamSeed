@@ -83,15 +83,19 @@
       - (ubuntu_authorized_keys_raw.content | b64decode).splitlines() | unique | list | length > 0
     fail_msg: "authorized_keys would become empty — refusing to rewrite it"
 
+# A separate template matters: Jinja's join('\n') inside copy:content rendered
+# as a literal backslash-n on the remote, which merged all keys into one
+# invalid line and locked the host out. The template carries real newlines.
 - name: Deduplicate ubuntu authorized keys
   become: true
-  ansible.builtin.copy:
+  ansible.builtin.template:
+    src: ubuntu-authorized-keys.j2
     dest: /home/ubuntu/.ssh/authorized_keys
-    content: >-
-      {{ (ubuntu_authorized_keys_raw.content | b64decode).splitlines() | unique | join('\n') + '\n' }}
     owner: ubuntu
     group: ubuntu
     mode: "0600"
+  vars:
+    authorized_key_lines: "{{ (ubuntu_authorized_keys_raw.content | b64decode).splitlines() | unique | list }}"
 
 # PermitRootLogin no makes this key unusable; leaving it only increases the
 # value of a root-owned key if SSH policy is ever relaxed by mistake.
