@@ -3,18 +3,26 @@
 # Sourced by deploy.sh — do not execute directly.
 
 # Encrypt a tfstate backup with ansible-vault (state contains secrets: user_data,
-# keys, IPs). Plaintext fallback with warning if vault is unavailable.
+# keys, IPs). Encryption is mandatory: on failure the plaintext artifact is
+# destroyed and the caller aborts — never leave raw state behind.
 _vault_encrypt_backup() {
     local f="$1"
     local pw="${VAULT_PASSWORD_FILE:-$HOME/.vault_pass_dreamseed}"
     if ansible-vault encrypt "$f" --vault-password-file "$pw" >/dev/null 2>&1; then
         return 0
     fi
-    echo "  ⚠ Vault encrypt failed — backup left plaintext: $f" | tee -a "$LOG"
+    # Fail closed: shred the unencrypted state before reporting failure.
+    if command -v shred &>/dev/null; then
+        shred -u "$f" 2>/dev/null || rm -f "$f" 2>/dev/null || true
+    else
+        rm -f "$f" 2>/dev/null || true
+    fi
+    echo "  ✗ Vault encrypt failed — plaintext backup removed: $f" | tee -a "$LOG"
     return 1
 }
 
 run_terraform() {
+    # shellcheck disable=SC2034  # TF_STATE_PLAINTEXT is read by cleanup() in lib/helpers.sh via deploy.sh's EXIT trap
     if [[ "$SKIP_TERRAFORM" == "false" ]]; then
         step_start "Terraform init + apply ($TARGET)"
         export_tf_env
@@ -29,13 +37,17 @@ run_terraform() {
 
         local bk="$SCRIPT_DIR/secrets/tfstate-backup"
         mkdir -p "$bk"
+        # Track the plaintext path until encryption succeeds so the EXIT trap
+        # (cleanup in lib/helpers.sh) can shred it if the deploy aborts.
+        TF_STATE_PLAINTEXT="$bk/${TF_WORKSPACE}_pre.tfstate"
         if _tf state pull >"$bk/${TF_WORKSPACE}_pre.tfstate" 2>/dev/null && [[ -s "$bk/${TF_WORKSPACE}_pre.tfstate" ]]; then
             chmod 600 "$bk/${TF_WORKSPACE}_pre.tfstate"
-            if _vault_encrypt_backup "$bk/${TF_WORKSPACE}_pre.tfstate"; then
-                echo "  ✓ Pre-apply state backed up (encrypted)"
-            fi
+            _vault_encrypt_backup "$bk/${TF_WORKSPACE}_pre.tfstate" || step_fail "Vault encrypt failed for pre-apply state backup — deploy aborted"
+            TF_STATE_PLAINTEXT=
+            echo "  ✓ Pre-apply state backed up (encrypted)"
         else
             rm -f "$bk/${TF_WORKSPACE}_pre.tfstate" 2>/dev/null
+            TF_STATE_PLAINTEXT=
         fi
 
         if _tf apply -auto-approve -no-color >>"$DEPLOY_TF_LOG" 2>&1; then
@@ -62,7 +74,9 @@ run_terraform() {
             post_backup="$bk/${TF_WORKSPACE}_$(date +%Y%m%d_%H%M%S).tfstate"
             mv "$TF_STATE_BACKUP_TMP" "$post_backup"
             TF_STATE_BACKUP_TMP=
-            _vault_encrypt_backup "$post_backup" >/dev/null || true
+            TF_STATE_PLAINTEXT="$post_backup"
+            _vault_encrypt_backup "$post_backup" >/dev/null || step_fail "Vault encrypt failed for post-apply state backup — deploy aborted"
+            TF_STATE_PLAINTEXT=
             ls -1t "$bk/${TF_WORKSPACE}"_[0-9]*.tfstate 2>/dev/null | tail -n +6 | xargs rm -f 2>/dev/null || true
         else
             rm -f "$TF_STATE_BACKUP_TMP"

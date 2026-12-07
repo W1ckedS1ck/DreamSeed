@@ -64,6 +64,15 @@ cleanup() {
     fi
     [[ -n "${TF_TMP_OUT:-}" && -f "${TF_TMP_OUT:-}" ]] && rm -f "$TF_TMP_OUT" || true
     [[ -n "${TF_STATE_BACKUP_TMP:-}" && -f "${TF_STATE_BACKUP_TMP:-}" ]] && rm -f "$TF_STATE_BACKUP_TMP" || true
+    # Defense in depth: a deploy aborted between `state pull` and a successful
+    # vault encrypt must never leave plaintext tfstate (user_data, keys, IPs).
+    if [[ -n "${TF_STATE_PLAINTEXT:-}" && -f "${TF_STATE_PLAINTEXT:-}" ]]; then
+        if command -v shred &>/dev/null; then
+            shred -u "$TF_STATE_PLAINTEXT" 2>/dev/null || rm -f "$TF_STATE_PLAINTEXT" 2>/dev/null || true
+        else
+            rm -f "$TF_STATE_PLAINTEXT" 2>/dev/null || true
+        fi
+    fi
 }
 
 write_deploy_history() {

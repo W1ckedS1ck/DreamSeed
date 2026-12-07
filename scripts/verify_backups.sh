@@ -164,22 +164,37 @@ if [[ -f ~/.config/rclone/rclone.conf ]]; then
         CLOUD_OK=0
     elif [[ "$PROJ_CLOUD_COUNT" -gt 0 && "$DB_CLOUD_COUNT" -gt 0 ]]; then
         # Cloud-side freshness: count > 0 can hide a stalled upload pipeline,
-        # mirroring the local DB 12h check above.
-        DB_CLOUD_NEWEST=$(rclone lsf "$DB_CLOUD_PATH" --format t 2>/dev/null | sort | tail -1)
-        [[ -z "$DB_CLOUD_NEWEST" ]] && DB_CLOUD_NEWEST=$(rclone lsf "gdrive:DreamSeed/backups/db${ENV}" --format t 2>/dev/null | sort | tail -1)
-        DB_CLOUD_AGE=0
-        if [ -n "$DB_CLOUD_NEWEST" ]; then
-            _ts=$(date -d "$DB_CLOUD_NEWEST" +%s 2>/dev/null || echo "$(date +%s)")
-            DB_CLOUD_AGE=$((($(date +%s) - _ts) / 3600))
+        # mirroring the local DB 12h check above. An empty/failed timestamp
+        # listing must NOT be read as "0h old / fresh" — that was a false green
+        # when a prior count existed but no archive could actually be dated.
+        DB_CLOUD_NEWEST=$(rclone lsf "$DB_CLOUD_PATH" --format t 2>/dev/null | sort | tail -1) && _ts_err=0 || _ts_err=1
+        if [[ -z "$DB_CLOUD_NEWEST" ]]; then
+            # Fallback to plain gdrive (transition period), same as the counts.
+            _ts_err=0
+            DB_CLOUD_NEWEST=$(rclone lsf "gdrive:DreamSeed/backups/db${ENV}" --format t 2>/dev/null | sort | tail -1) || _ts_err=1
         fi
-        if [[ "$DB_CLOUD_AGE" -ge 12 ]]; then
-            log_ts "✗ Cloud DB backup STALE (${DB_CLOUD_AGE}h): $DB_CLOUD_NEWEST"
-            ALERTS+="❌ Cloud DB backup stale (${DB_CLOUD_AGE}h): $DB_CLOUD_NEWEST
+        if [[ "$_ts_err" -eq 1 || -z "$DB_CLOUD_NEWEST" ]]; then
+            log_ts "✗ Cloud DB backup timestamp listing empty/failed — expected newest archive in $DB_CLOUD_PATH"
+            ALERTS+="❌ Cloud DB backup timestamp listing empty/failed (no expected archive found in $DB_CLOUD_PATH)
+"
+            CLOUD_OK=0
+        elif ! _ts=$(date -d "$DB_CLOUD_NEWEST" +%s 2>/dev/null) || [[ -z "$_ts" ]]; then
+            # An unparsable timestamp is not "fresh" either.
+            log_ts "✗ Cloud DB backup invalid timestamp: $DB_CLOUD_NEWEST"
+            ALERTS+="❌ Cloud DB backup invalid timestamp: $DB_CLOUD_NEWEST
 "
             CLOUD_OK=0
         else
-            log_ts "✓ Cloud backups OK: $PROJ_CLOUD_COUNT project, $DB_CLOUD_COUNT DB (newest ${DB_CLOUD_AGE}h)"
-            CLOUD_OK=1
+            DB_CLOUD_AGE=$((($(date +%s) - _ts) / 3600))
+            if [[ "$DB_CLOUD_AGE" -ge 12 ]]; then
+                log_ts "✗ Cloud DB backup STALE (${DB_CLOUD_AGE}h): $DB_CLOUD_NEWEST"
+                ALERTS+="❌ Cloud DB backup stale (${DB_CLOUD_AGE}h): $DB_CLOUD_NEWEST
+"
+                CLOUD_OK=0
+            else
+                log_ts "✓ Cloud backups OK: $PROJ_CLOUD_COUNT project, $DB_CLOUD_COUNT DB (newest ${DB_CLOUD_AGE}h)"
+                CLOUD_OK=1
+            fi
         fi
     else
         log_ts "✗ Cloud backups MISSING: project=$PROJ_CLOUD_COUNT, db=$DB_CLOUD_COUNT"
