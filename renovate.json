@@ -336,6 +336,18 @@
       "automerge": true,
       "automergeType": "pr",
       "automergeStrategy": "squash"
+    },
+    {
+      "description": "Require review for non-major Terraform provider updates — infrastructure changes must not automerge",
+      "matchManagers": ["terraform"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": false
+    },
+    {
+      "description": "Require review for non-major GitHub Actions updates, including digest/SHA bumps — CI changes must not automerge",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "automerge": false
     }
   ]
 }
