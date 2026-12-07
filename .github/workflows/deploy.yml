@@ -149,11 +149,12 @@ jobs:
           PROD_HETZ_PRIMARY_IP_NAME=
           PROD_HETZ_ENABLE_PRIMARY_IP=true
           EOF
-          # Dev OS image comes from a repo variable so it can be switched
-          # (e.g. Ubuntu 26.04 testing) without a code change; unset = 24.04.
+          # Ubuntu 24.04 + PHP 8.3 is the default for dev-hetz (matches prod and
+          # MODX's <=8.3 hard lock). Ubuntu 26.04 is an opt-in fallback: set
+          # DEV_HETZ_OS_IMAGE=ubuntu-26.04 and DEV_HETZ_PHP_VERSION=8.5 to test it.
           echo "DEV_HETZ_OS_IMAGE=${{ vars.DEV_HETZ_OS_IMAGE || 'ubuntu-24.04' }}" >> secrets/.env
-          # TEMPORARY: Ubuntu 26.04 ships only PHP 8.5 (MODX wants <= 8.3),
-          # so dev-hetz needs an explicit PHP version. Unset = 8.3 (deploy.sh default).
+          # PHP version follows the OS choice: 26.04 only ships 8.5, so the
+          # fallback needs an explicit override; unset = 8.3 (deploy.sh default).
           if [[ "${{ inputs.environment }}" == "dev-hetz" ]]; then
             echo "PHP_VERSION=${{ vars.DEV_HETZ_PHP_VERSION || '8.3' }}" >> secrets/.env
           fi
