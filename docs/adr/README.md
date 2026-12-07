@@ -16,5 +16,6 @@ Short, immutable records of significant infrastructure decisions. Each ADR captu
 | [010](ADR-010-hero-video-visible.md) | Hero video stays in the DOM and visible; gesture-start only | 2026-11-07 | Accepted |
 | [011](ADR-011-modx-2-stay.md) | MODX 3.x migration cancelled — stay on 2.8.9-pl | 2026-09-09 | Accepted |
 | [012](ADR-012-cloudflare-cache-override.md) | Cloudflare cache stays `override_origin` | 2026-08-29 (reconfirmed 2026-12-07) | Accepted |
+| [013](ADR-013-shared-ssh-key-and-sudo.md) | Shared SSH key and passwordless sudo — accepted residual risk | 2026-12-07 | Accepted |
 
 New ADRs get the next sequential number and never overwrite existing ones; superseded decisions are marked as such, not deleted.
