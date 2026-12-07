@@ -128,23 +128,11 @@ trap cleanup_trap EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-print_header() {
-    echo ""
-    echo -e "${CYAN}======================================${NC}"
-    echo -e "${CYAN}  $1${NC}"
-    echo -e "${CYAN}======================================${NC}"
-    echo ""
-}
-
-show_menu() {
-    echo -e "${YELLOW}🎯 What to restore?${NC}"
-    echo ""
-    echo -e "  ${GREEN}1${NC}) Project files only"
-    echo -e "  ${GREEN}2${NC}) Database only"
-    echo -e "  ${GREEN}3${NC}) Project + database"
-    echo -e "  ${GREEN}4${NC}) Exit"
-    echo ""
-}
+# ==== Message helpers (moved to restore_helpers.sh) ====
+# Sourced here, at the same point in the flow as the original definitions,
+# with common_functions.sh's colour variables already in scope.
+# shellcheck source=restore_helpers.sh
+source "$SCRIPT_DIR/restore_helpers.sh"
 
 select_backup() {
     local dir="$1"
