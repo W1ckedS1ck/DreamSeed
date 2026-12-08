@@ -53,6 +53,24 @@ def test_template_renders(name: str) -> None:
     assert _render(name).strip()
 
 
+def test_vhost_connectors_keeps_neutral_headers() -> None:
+    rendered = _render("vhost-ssl.conf.j2")
+    start = rendered.index("location ^~ /connectors")
+    end = rendered.index("location ~* adminer", start)
+    block = rendered[start:end]
+    for header in (
+        "Strict-Transport-Security",
+        "X-Content-Type-Options",
+        "X-Frame-Options",
+        "Referrer-Policy",
+        "Permissions-Policy",
+    ):
+        assert header in block, f"{header} dropped on /connectors"
+    # A wrong CSP here would break MODX manager AJAX calls; /manager has its
+    # own narrow policy, so do not accidentally duplicate one here.
+    assert "Content-Security-Policy" not in block
+
+
 def test_vhost_has_csp_report_collector() -> None:
     # The Report-Only collector is the only source of CSP violation data (see H1).
     rendered = _render("vhost-ssl.conf.j2")
