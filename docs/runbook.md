@@ -123,6 +123,13 @@ If you're not in the chat — ask to be added.
 4. **SSH into the server** — see below for connection details
 5. **Follow the section below** that matches your alert title
 
+> **Log forensics:** `journalctl` on a host covers only the current boot. Dev and
+> DR hosts are routinely reprovisioned; a new `/etc/machine-id` starts a new
+> journal directory, so logs from before the rebuild are not reachable with
+> `journalctl -b -1`. Use Grafana Cloud Loki (shipped by Promtail) as the source
+> of truth for anything that happened before the current boot. Stale directories
+> under `/var/log/journal/<old-machine-id>` are harmless leftovers.
+
 ---
 
 ## How to connect
