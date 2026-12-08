@@ -46,10 +46,7 @@ server {
     ssl_certificate_key /etc/ssl/private/selfsigned.key;
 {% endif %}
 
-    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    include /etc/nginx/snippets/ds-security-base.conf;
     add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
 {% if deploy_env not in ['prod', 'prod-hetz'] %}
     add_header X-Robots-Tag "noindex, nofollow" always;
@@ -84,10 +81,7 @@ server {
     location ^~ /personal-account {
         add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
         add_header Cloudflare-CDN-Cache-Control "no-store" always;
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        include /etc/nginx/snippets/ds-security-base.conf;
         try_files $uri $uri/ @modx;
     }
 
@@ -170,10 +164,7 @@ server {
     location ^~ /manager {
         limit_req zone=modx_admin burst=200 nodelay;
         add_header Cache-Control "no-store, no-cache, must-revalidate" always;
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        include /etc/nginx/snippets/ds-security-base.conf;
         add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
         add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.gravatar.com; font-src 'self' data:; frame-ancestors 'self';" always;
         try_files $uri $uri/ @modx;
@@ -185,13 +176,10 @@ server {
         limit_req zone=modx_login burst=120 nodelay;
         add_header Cache-Control "no-store, no-cache, must-revalidate" always;
         # This location declares its own add_header, so every server-level
-        # add_header is dropped. Re-add the neutral headers explicitly.
+        # add_header is dropped. Include the shared neutral headers explicitly.
         # CSP is intentionally NOT added here: MODX connectors are AJAX/file
         # endpoints and a wrong policy would break the manager (see ADR-004).
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        include /etc/nginx/snippets/ds-security-base.conf;
         add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
         try_files $uri $uri/ @modx;
 
@@ -214,19 +202,13 @@ server {
         try_files $uri$webp_ext $uri =404;
         expires 30d;
         add_header Cache-Control "public, immutable";
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        include /etc/nginx/snippets/ds-security-base.conf;
     }
 
     location ~* \.(ico|css|js|svg|woff|woff2|ttf|eot|otf|webp|mp4|webm|m4v|ogg)$ {
         expires 30d;
         add_header Cache-Control "public, immutable";
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        include /etc/nginx/snippets/ds-security-base.conf;
     }
 
     location ^~ /core {

@@ -53,22 +53,46 @@ def test_template_renders(name: str) -> None:
     assert _render(name).strip()
 
 
-def test_vhost_connectors_keeps_neutral_headers() -> None:
-    rendered = _render("vhost-ssl.conf.j2")
-    start = rendered.index("location ^~ /connectors")
-    end = rendered.index("location ~* adminer", start)
-    block = rendered[start:end]
+def test_vhost_uses_shared_neutral_header_snippet() -> None:
+    snippet = _render("ds-security-base.conf.j2")
     for header in (
         "Strict-Transport-Security",
         "X-Content-Type-Options",
         "X-Frame-Options",
         "Referrer-Policy",
-        "Permissions-Policy",
     ):
-        assert header in block, f"{header} dropped on /connectors"
+        assert f"add_header {header}" in snippet
+
+    rendered = _render("vhost-ssl.conf.j2", {"www_redirect_enabled": True})
+    include = "include /etc/nginx/snippets/ds-security-base.conf;"
+    # server, /personal-account, /manager, /connectors and both static blocks.
+    assert rendered.count(include) == 6
+    # Grafana (subset) and the www redirect (HSTS only) intentionally keep raw
+    # directives; the four-header set exists only in the snippet now.
+    assert rendered.count("add_header Strict-Transport-Security") == 2
+    assert rendered.count("add_header X-Content-Type-Options") == 1
+    assert "add_header X-Frame-Options" not in rendered
+    assert "add_header Referrer-Policy" not in rendered
+
+    def block(start: str, end: str) -> str:
+        a = rendered.index(start)
+        return rendered[a : rendered.index(end, a)]
+
+    connectors = block("location ^~ /connectors", "location ~* adminer")
+    assert include in connectors
+    assert "add_header Permissions-Policy" in connectors
+    assert "add_header Cache-Control" in connectors
     # A wrong CSP here would break MODX manager AJAX calls; /manager has its
     # own narrow policy, so do not accidentally duplicate one here.
-    assert "Content-Security-Policy" not in block
+    assert "Content-Security-Policy" not in connectors
+
+    manager = block("location ^~ /manager", "location ^~ /connectors")
+    assert include in manager
+    assert "unsafe-eval" in manager  # manager-specific CSP must survive
+
+    personal = block("location ^~ /personal-account", "location = /karta-mechtatelej")
+    assert include in personal
+    assert 'Cloudflare-CDN-Cache-Control "no-store"' in personal
 
 
 def test_vhost_has_csp_report_collector() -> None:
