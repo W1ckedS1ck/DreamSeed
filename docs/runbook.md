@@ -156,6 +156,24 @@ Use cloud console to restart:
 | Hetzner (dev) | <https://console.hetzner.cloud> |
 | Hetzner Cloud (prod-hetz) | <https://console.hetzner.cloud> |
 
+### Avoid SSH self-bans during diagnostics
+
+The `sshd` fail2ban jail has `maxretry=5` over 600 s, `bantime=1h` and no
+`ignoreip` by design. Opening many short-lived SSH connections from one source
+(aborted handshakes count as failed publickey attempts) can ban your own IP —
+this happened during parallel diagnostics in December 2026.
+
+- Deployments are safe: `ansible.cfg` already uses `ControlMaster=auto` and
+  `ControlPersist=600s`, so Ansible multiplexes SSH instead of opening many
+  connections even with `forks=20`.
+- For manual diagnostics, use **one multiplexed session** or batch commands into
+  a single `ssh` call. Do not fan out parallel `ssh` invocations.
+- If you are already banned: wait for the 1-hour ban to expire, or use the
+  Hetzner console (VNC). A runtime `fail2ban-client set sshd addignoreip` is
+  only a preventive measure; it cannot help once the connection is rejected.
+- Do not add a permanent `ignoreip`. Dynamic IPs and shared CI runner ranges
+  make it unreliable, and it would create a silent trusted bypass.
+
 ---
 
 ## Alert Channels Overview
