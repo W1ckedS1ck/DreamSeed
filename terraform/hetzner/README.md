@@ -11,7 +11,7 @@
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_hcloud"></a> [hcloud](#provider\_hcloud) | 1.70.2 |
+| <a name="provider_hcloud"></a> [hcloud](#provider\_hcloud) | 1.71.0 |
 | <a name="provider_http"></a> [http](#provider\_http) | 3.6.3 |
 
 ## Modules
