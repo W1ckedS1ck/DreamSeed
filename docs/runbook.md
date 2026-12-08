@@ -129,6 +129,12 @@ If you're not in the chat — ask to be added.
 > `journalctl -b -1`. Use Grafana Cloud Loki (shipped by Promtail) as the source
 > of truth for anything that happened before the current boot. Stale directories
 > under `/var/log/journal/<old-machine-id>` are harmless leftovers.
+>
+> MODX application-level errors do not have a dedicated log file here:
+> `core/cache/logs` is a tmpfs path that is recreated on every boot. PHP-level
+> errors still land in `/var/log/php*-fpm.log` and the nginx error log, both of
+> which Promtail ships to Loki. Use those for forensics instead of looking for a
+> MODX `error.log`.
 
 ---
 
