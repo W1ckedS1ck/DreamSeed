@@ -83,7 +83,7 @@ grafana_htpasswd_user: "{{ lookup('env', 'GRAFANA_NGINX_USER') | default('grafan
 grafana_htpasswd: "{{ lookup('env', 'GRAFANA_NGINX_HASH') | default('', true) }}"
 grafana_port: 3000
 monitoring_node_version: "{{ lookup('env', 'MONITORING_NODE_VERSION') | default('1.12.1', true) }}" # renovate: depName=prometheus/node_exporter datasource=github-releases
-monitoring_nginx_version: "{{ lookup('env', 'MONITORING_NGINX_VERSION') | default('1.5.3', true) }}" # renovate: depName=nginxinc/nginx-prometheus-exporter datasource=github-releases
+monitoring_nginx_version: "{{ lookup('env', 'MONITORING_NGINX_VERSION') | default('1.5.4', true) }}" # renovate: depName=nginxinc/nginx-prometheus-exporter datasource=github-releases
 monitoring_apache_version: "{{ lookup('env', 'MONITORING_APACHE_VERSION') | default('1.1.3', true) }}" # renovate: depName=Lusitaniae/apache_exporter datasource=github-releases
 monitoring_mysql_version: "{{ lookup('env', 'MONITORING_MYSQL_VERSION') | default('0.21.0', true) }}" # renovate: depName=prometheus/mysqld_exporter datasource=github-releases
 monitoring_vm_version: "{{ lookup('env', 'MONITORING_VM_VERSION') | default('1.157.0', true) }}" # renovate: depName=VictoriaMetrics/VictoriaMetrics datasource=github-releases
@@ -93,7 +93,7 @@ telegram_bot_version: "{{ lookup('env', 'TELEGRAM_BOT_VERSION') | default('22.8'
 # Pinned uv binary — keep in sync with UV_VERSION in .github/workflows/ci.yml
 # (tests/unit/test_version_sync.py enforces it). Install path: release .sha256
 # asset -> get_url checksum (same pattern as install-pinned-binary).
-uv_version: "{{ lookup('env', 'UV_VERSION') | default('0.13.10', true) }}" # renovate: depName=astral-sh/uv datasource=github-releases
+uv_version: "{{ lookup('env', 'UV_VERSION') | default('0.13.13', true) }}" # renovate: depName=astral-sh/uv datasource=github-releases
 # rclone: the Ubuntu package lags badly (1.60.1 on 24.04) and measurably slows
 # GDrive restores. Pin the official release; SHA256 verified from upstream SHA256SUMS.
 rclone_version: "{{ lookup('env', 'RCLONE_VERSION') | default('1.76.0', true) }}" # renovate: depName=rclone/rclone datasource=github-releases
@@ -150,7 +150,7 @@ faro_enabled: "{{ deploy_env in ['dev-hetz', 'prod-hetz', 'prod'] }}"
 faro_debug: "{{ deploy_env in ['dev-hetz'] }}"  # allows ?faro=1 to bypass sampling/consent on dev only
 faro_app_name: "{{ lookup('env', 'FARO_APP_NAME') | default(domain, true) }}"
 faro_collector_url: "{{ lookup('env', 'FARO_COLLECTOR_URL') | default('', true) }}"
-faro_sdk_version: "2.15.0"  # renovate: depName=@grafana/faro-web-sdk datasource=npm
+faro_sdk_version: "2.16.0"  # renovate: depName=@grafana/faro-web-sdk datasource=npm
 faro_loader_path: "/theme/js/vendor/faro-loader.js"
 faro_loader_version: "2"  # bump when the loader content changes (cache-busting)
 faro_sdk_path: "/theme/js/vendor/faro-web-sdk-{{ faro_sdk_version }}.iife.js"

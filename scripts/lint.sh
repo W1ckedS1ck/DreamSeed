@@ -24,7 +24,7 @@ CI_MODE=false
 # Pinned — Renovate tracks these via renovate.json regex managers.
 ZIZMOR_VERSION="1.33.1"
 YAMLLINT_VERSION="1.38.0"
-RENOVATE_VERSION="45.11.2"
+RENOVATE_VERSION="45.16.1"
 
 TOOLS=(
     "shellcheck:shellcheck:brew install shellcheck"
