@@ -47,4 +47,11 @@ an accepted residual risk, not an oversight. Keep the compensating controls in p
   secrets). It must be revisited if a second maintainer or any external collaborator is
   added, if the shared secret is suspected compromised, or if GitHub offers stable egress
   ranges. The migration path is the SSH CA option above.
+- Both `root` and `ubuntu` passwords are locked (`passwd -S` reports `L`). Therefore
+  password ageing (`chage` shows 99999 days despite `login.defs` `PASS_MAX_DAYS=90`),
+  `pam_faillock` and stricter `pam_pwquality` thresholds are intentionally not enforced.
+  Repeated authentication attempts are limited by `MaxAuthTries 3` and the fail2ban
+  `sshd` jail instead. Revisit if password authentication is ever enabled or a second
+  human account appears; PAM changes are treated as high-risk because a mistake can
+  block both console and SSH access.
 - Prod hosts keep the same model; the approval gate is in GitHub Environments, not in SSH.
