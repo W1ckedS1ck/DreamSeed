@@ -51,6 +51,8 @@ record_deploy() {
 }
 
 print_final_summary() {
+    # Remember the IP for --offline fallback (Terraform Cloud outage).
+    save_target_ip "$SERVER_IP" "$DEPLOY_DOMAIN"
     print_summary
     write_deploy_history "SUCCESS"
     local total=$(($(date +%s) - DEPLOY_START))

@@ -19,12 +19,16 @@ setup() {
     TF_DIR=""
     EXISTING_IP=""
     SKIP_TERRAFORM=false
+    OFFLINE_MODE=false
+    LAST_IP_CACHE="$BATS_TEST_TMPDIR/last_ips.tsv"
     DESTROY_MODE=false
     PARALLEL_MODE=false
     DRY_RUN=false
     CHECK_MODE=false
     SKIP_DNS=false
 
+    # shellcheck source=/dev/null
+    source "$REPO_ROOT/lib/helpers.sh" # read_target_ip for --offline
     # shellcheck source=/dev/null
     source "$REPO_ROOT/lib/cli.sh"
 }
@@ -40,6 +44,12 @@ resolve_and_report() {
     TARGET="$1"
     resolve_target
     printf '%s|%s|%s|%s' "$TF_PROVIDER" "$DEPLOY_DOMAIN" "$TF_WORKSPACE" "$TARGET_PREFIX"
+}
+
+parse_resolve_and_report() {
+    parse_args "$@"
+    resolve_target
+    printf 'ip=%s skip_tf=%s offline=%s' "$EXISTING_IP" "$SKIP_TERRAFORM" "$OFFLINE_MODE"
 }
 
 @test "nginx deploy target is parsed" {
@@ -118,4 +128,25 @@ resolve_and_report() {
     run resolve_and_report nope
     [ "$status" -ne 0 ]
     [[ "$output" == *"unknown target 'nope'"* ]]
+}
+
+@test "--offline resolves the cached IP and skips terraform" {
+    printf 'dev-hetz\t203.0.113.9\thetz.vitalikuts.online\t2026-01-01T00:00:00Z\n' >"$LAST_IP_CACHE"
+
+    run parse_resolve_and_report dev-hetz -n --offline
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"ip=203.0.113.9 skip_tf=true offline=true"* ]]
+    [[ "$output" == *"Offline mode: using last known IP 203.0.113.9"* ]]
+}
+
+@test "--offline without a cached IP fails loudly" {
+    run parse_resolve_and_report prod-hetz -n --offline
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"no cached IP for 'prod-hetz'"* ]]
+}
+
+@test "--offline cannot be combined with destroy" {
+    run parse_and_report prod-hetz -x --offline
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"--offline cannot be combined with --destroy"* ]]
 }

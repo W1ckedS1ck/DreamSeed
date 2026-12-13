@@ -49,6 +49,22 @@ setup() {
     [ "$output" = "<b><i>-dev</i></b>" ]
 }
 
+@test "last IP cache: round-trips per target and overwrites in place" {
+    export LAST_IP_CACHE="$BATS_TEST_TMPDIR/last_ips.tsv"
+
+    TARGET="prod-hetz" save_target_ip 203.0.113.5 dreamseed.online
+    TARGET="dev-hetz" save_target_ip 203.0.113.6 hetz.vitalikuts.online
+    [ "$(read_target_ip prod-hetz)" = "203.0.113.5" ]
+    [ "$(read_target_ip dev-hetz)" = "203.0.113.6" ]
+
+    TARGET="prod-hetz" save_target_ip 203.0.113.7 dreamseed.online
+    [ "$(read_target_ip prod-hetz)" = "203.0.113.7" ]
+    [ "$(grep -c '^prod-hetz' "$LAST_IP_CACHE")" -eq 1 ]
+
+    run read_target_ip nope
+    [ "$status" -ne 0 ]
+}
+
 @test "format_name: strips DreamSeed/db prefixes and archive suffixes" {
     run format_name "/backups/project/DreamSeed_2026-01-01.tar.gz"
     [ "$output" = "2026-01-01" ]

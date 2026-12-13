@@ -97,6 +97,35 @@ rotate_logs() {
     fi
 }
 
+# --- Terraform-free fallback: last known server IP per target -------------
+# Written after every successful deploy. Lets `deploy.sh --offline` rerun
+# Ansible on the existing box while Terraform/Terraform Cloud is unavailable.
+# Plain TSV (no jq): TARGET<TAB>IP<TAB>DOMAIN<TAB>UTC timestamp.
+save_target_ip() {
+    local ip="$1" domain="${2:-}"
+    [[ -n "$ip" && -n "${TARGET:-}" && -n "${LAST_IP_CACHE:-}" ]] || return 0
+    [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 0
+    mkdir -p "$(dirname "$LAST_IP_CACHE")" 2>/dev/null || return 0    # non-fatal: a read-only checkout must not fail a deploy
+    local tmp
+    tmp=$(mktemp "${TMPDIR:-/tmp}/last_ips.XXXXXX") || return 0
+    if [[ -f "$LAST_IP_CACHE" ]]; then
+        awk -F'\t' -v t="$TARGET" '$1 != t' "$LAST_IP_CACHE" >>"$tmp" 2>/dev/null || true
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$TARGET" "$ip" "$domain" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$tmp"
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv "$tmp" "$LAST_IP_CACHE" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+}
+
+read_target_ip() {
+    local target="${1:-${TARGET:-}}"
+    [[ -n "$target" && -f "${LAST_IP_CACHE:-}" ]] || return 1
+    local ip
+    ip=$(awk -F'\t' -v t="$target" '$1 == t { found = $2 } END { if (found) print found }' \
+        "$LAST_IP_CACHE" 2>/dev/null)
+    [[ -n "$ip" ]] || return 1
+    printf '%s\n' "$ip"
+}
+
 _cfcurl() { curl -s --connect-timeout 5 --max-time 15 "$@"; }
 
 # Auth header via process substitution (not argv) — token stays out of ps aux.

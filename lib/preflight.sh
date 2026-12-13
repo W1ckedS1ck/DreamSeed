@@ -33,7 +33,12 @@ check_prerequisites() {
         command -v "$ANSIBLE_PLAYBOOK" &>/dev/null || missing+=("ansible-playbook")
         command -v ansible-vault &>/dev/null || missing+=("ansible-vault")
     }
-    command -v "$TERRAFORM" &>/dev/null || missing+=("terraform")
+    # Terraform is only required when it will actually run. `--offline` / `-i`
+    # deploys are Ansible-only and must survive a Terraform CLI or TFC outage.
+    # Destroy always needs it (it drives `terraform destroy`).
+    if [[ "$SKIP_TERRAFORM" == "false" || "$DESTROY_MODE" == "true" ]]; then
+        command -v "$TERRAFORM" &>/dev/null || missing+=("terraform")
+    fi
     command -v ssh &>/dev/null || missing+=("ssh")
     command -v ssh-keygen &>/dev/null || missing+=("ssh-keygen")
     if [[ ${#missing[@]} -gt 0 ]]; then

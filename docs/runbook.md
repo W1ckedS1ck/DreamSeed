@@ -1911,7 +1911,32 @@ targeted purge.
 | Cloudflare | <https://www.cloudflarestatus.com> |
 | Better Stack | <https://status.betterstack.com> |
 | GitHub | <https://www.githubstatus.com> |
+| HashiCorp (HCP Terraform) | <https://status.hashicorp.com> |
 | Ubuntu (security) | <https://ubuntu.com/security/notices> |
+
+### HCP Terraform outage — deploy without Terraform
+
+Terraform Cloud is only needed to provision or replace servers. When it is
+down, `deploy.sh` can reconfigure the existing server without touching
+Terraform state:
+
+```bash
+# Reuse the IP from the last successful deploy (secrets/last_ips.tsv)
+./deploy.sh prod-hetz -n --offline
+
+# Or pass the IP explicitly (same as the CI `server_ip` input)
+./deploy.sh prod-hetz -n -i 178.105.235.126
+```
+
+> **Last resort — owner approval required.** Use `--offline` only when HCP
+> Terraform is unavailable and the owner has explicitly confirmed it. It does
+> not refresh or verify state, so it must never become the normal deploy path.
+
+`--offline` skips `init/plan/apply` and resolves the IP from the cache; it
+fails loudly when no cached IP exists and cannot be combined with `--destroy`.
+Infrastructure changes (resize, new server, DNS for a new IP) still require
+Terraform — the fallback only replays Ansible on the current box. In GitHub
+Actions the equivalent is `Deploy` with `server_ip` filled in.
 
 ### Useful links
 

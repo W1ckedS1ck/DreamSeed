@@ -22,6 +22,8 @@ WEB SERVER (required):
 
 OPTIONS:
   -i IP              Skip Terraform, use existing server
+  --offline          Skip Terraform, reuse the last known IP for TARGET.
+                     OWNER-APPROVED LAST RESORT ONLY (Terraform Cloud outage)
   -x, --destroy      Destroy resources
   -p, --parallel     Parallel playbook execution (4 phases)
   -d, --dry-run      Preview only
@@ -87,6 +89,11 @@ parse_args() {
                 SKIP_TERRAFORM=true
                 shift 2
                 ;;
+            --offline)
+                OFFLINE_MODE=true
+                SKIP_TERRAFORM=true
+                shift
+                ;;
             -x | --destroy)
                 DESTROY_MODE=true
                 shift
@@ -127,6 +134,10 @@ parse_args() {
     if [[ -z "$WEB_SERVER" && "$DESTROY_MODE" == "false" ]]; then
         echo "Error: web server required (-n/-a)"
         usage
+        exit 1
+    fi
+    if [[ "${OFFLINE_MODE:-false}" == "true" && "$DESTROY_MODE" == "true" ]]; then
+        echo "Error: --offline cannot be combined with --destroy (destroy needs Terraform state)"
         exit 1
     fi
 }
@@ -185,6 +196,27 @@ resolve_target() {
             ;;
     esac
     TF_DIR="$SCRIPT_DIR/terraform/$TF_PROVIDER"
+
+    # --offline: resolve the server from the last successful deploy instead of
+    # Terraform state. Read-only with respect to Terraform: nothing is planned
+    # or applied, so a TFC outage cannot desync state.
+    #
+    # LAST-RESORT FALLBACK — use only with the owner's explicit confirmation.
+    # It does not refresh/verify state, so it must never become the normal
+    # deploy path or be used for infrastructure changes.
+    if [[ "${OFFLINE_MODE:-false}" == "true" && -z "$EXISTING_IP" ]]; then
+        local cached
+        cached=$(read_target_ip "$TARGET" 2>/dev/null || true)
+        if [[ -z "$cached" ]]; then
+            echo "Error: --offline has no cached IP for '$TARGET'."
+            echo "  Cache: ${LAST_IP_CACHE:-<unset>}"
+            echo "  Run one normal deploy while Terraform is available, or pass -i <IP>."
+            exit 1
+        fi
+        EXISTING_IP="$cached"
+        echo "  ⚠ Offline mode: using last known IP $EXISTING_IP for $TARGET (Terraform skipped)"
+        echo "    LAST RESORT — owner approval required; state is not refreshed or verified."
+    fi
 }
 
 run_lint() {

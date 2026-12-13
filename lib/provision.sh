@@ -21,6 +21,26 @@ _vault_encrypt_backup() {
     return 1
 }
 
+# Printed when Terraform cannot start (backend/CLI outage). Points at the
+# Ansible-only path so a config deploy is never blocked by TFC being down.
+# That path is a LAST RESORT and requires the owner's explicit confirmation:
+# it skips state refresh, so it must never be used for infrastructure changes.
+warn_offline_fallback() {
+    local cached web_flag="-n"
+    [[ "$WEB_SERVER" == "apache" ]] && web_flag="-a"
+    cached=$(read_target_ip "${TARGET:-}" 2>/dev/null || true)
+    echo ""
+    if [[ -n "$cached" ]]; then
+        echo "  Terraform is unavailable — reconfigure the existing server instead:"
+        echo "    ./deploy.sh ${TARGET:-<target>} $web_flag --offline"
+        echo "  Cached IP: $cached"
+        echo "  LAST RESORT — owner approval required; state is not refreshed or verified."
+    else
+        echo "  No cached IP for ${TARGET:-<target>} yet."
+        echo "  Pass -i <IP> to reconfigure an existing server without Terraform."
+    fi
+}
+
 run_terraform() {
     # shellcheck disable=SC2034  # TF_STATE_PLAINTEXT is read by cleanup() in lib/helpers.sh via deploy.sh's EXIT trap
     if [[ "$SKIP_TERRAFORM" == "false" ]]; then
@@ -30,6 +50,7 @@ run_terraform() {
         terraform_init_if_needed || {
             echo "Terraform init failed"
             tail -30 "$DEPLOY_TF_LOG"
+            warn_offline_fallback
             step_fail "Terraform init failed"
         }
         terraform_select_workspace || step_fail "Failed to select workspace: $TF_WORKSPACE"
