@@ -6,5 +6,5 @@ pytest==9.2.0
 pyyaml==6.0.4
 shellcheck-py==0.11.0.1
 mypy==2.4.1
-ruff==0.17.6
+ruff==0.17.7
 pytest-cov==7.1.0
