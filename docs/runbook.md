@@ -1932,8 +1932,12 @@ Terraform state:
 > Terraform is unavailable and the owner has explicitly confirmed it. It does
 > not refresh or verify state, so it must never become the normal deploy path.
 
-`--offline` skips `init/plan/apply` and resolves the IP from the cache; it
-fails loudly when no cached IP exists and cannot be combined with `--destroy`.
+`--offline` skips `init/plan/apply`. Without `-i` it resolves the origin in
+this order: **Hetzner API** (server `dreamseed-<target>`) → **Cloudflare A
+record** → `secrets/last_ips.tsv`. A re-provisioned box with a new IP is
+therefore picked up automatically, and a stale cache is corrected with a
+warning instead of sending Ansible to the wrong server. It fails loudly when
+no source has an IP and cannot be combined with `--destroy`.
 Infrastructure changes (resize, new server, DNS for a new IP) still require
 Terraform — the fallback only replays Ansible on the current box. In GitHub
 Actions the equivalent is `Deploy` with `server_ip` filled in.

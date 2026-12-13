@@ -197,26 +197,13 @@ resolve_target() {
     esac
     TF_DIR="$SCRIPT_DIR/terraform/$TF_PROVIDER"
 
-    # --offline: resolve the server from the last successful deploy instead of
-    # Terraform state. Read-only with respect to Terraform: nothing is planned
-    # or applied, so a TFC outage cannot desync state.
+    # --offline IP resolution happens in preflight (lib/preflight.sh) because it
+    # needs the target tokens: Hetzner API -> Cloudflare A record -> local cache.
+    # Nothing here touches Terraform, so a TFC outage cannot desync state.
     #
     # LAST-RESORT FALLBACK — use only with the owner's explicit confirmation.
     # It does not refresh/verify state, so it must never become the normal
     # deploy path or be used for infrastructure changes.
-    if [[ "${OFFLINE_MODE:-false}" == "true" && -z "$EXISTING_IP" ]]; then
-        local cached
-        cached=$(read_target_ip "$TARGET" 2>/dev/null || true)
-        if [[ -z "$cached" ]]; then
-            echo "Error: --offline has no cached IP for '$TARGET'."
-            echo "  Cache: ${LAST_IP_CACHE:-<unset>}"
-            echo "  Run one normal deploy while Terraform is available, or pass -i <IP>."
-            exit 1
-        fi
-        EXISTING_IP="$cached"
-        echo "  ⚠ Offline mode: using last known IP $EXISTING_IP for $TARGET (Terraform skipped)"
-        echo "    LAST RESORT — owner approval required; state is not refreshed or verified."
-    fi
 }
 
 run_lint() {

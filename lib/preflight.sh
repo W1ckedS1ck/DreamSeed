@@ -47,6 +47,42 @@ check_prerequisites() {
     fi
 }
 
+# --offline: pick the server IP from live sources rather than trusting the
+# local cache alone. Precedence: explicit -i (already set) > Hetzner API >
+# Cloudflare origin A record > last successful deploy. A stale cache is
+# corrected and reported instead of sending Ansible to the wrong box.
+resolve_offline_ip() {
+    [[ "${OFFLINE_MODE:-false}" == "true" ]] || return 0
+    [[ -z "$EXISTING_IP" ]] || return 0
+
+    local api="" dns="" cached="" chosen="" candidate
+    if [[ "$TF_PROVIDER" == "hetzner" ]]; then
+        api=$(hcloud_server_ip "${HETZNER_SERVER_NAME:-dreamseed-$TARGET}" 2>/dev/null || true)
+    fi
+    dns=$(cf_a_record_ip "$DEPLOY_DOMAIN" 2>/dev/null || true)
+    cached=$(read_target_ip "$TARGET" 2>/dev/null || true)
+
+    for candidate in "$api" "$dns" "$cached"; do
+        if [[ -n "$candidate" ]]; then
+            chosen="$candidate"
+            break
+        fi
+    done
+    if [[ -z "$chosen" ]]; then
+        echo "Error: --offline could not determine an IP for '$TARGET'."
+        echo "  Tried: Hetzner API, Cloudflare A record ($DEPLOY_DOMAIN), local cache."
+        echo "  Pass -i <IP> explicitly."
+        exit 1
+    fi
+    if [[ -n "$cached" && "$cached" != "$chosen" ]]; then
+        echo "  ⚠ Offline cache is stale ($cached), live IP is $chosen — using $chosen"
+    fi
+    EXISTING_IP="$chosen"
+    save_target_ip "$chosen" "$DEPLOY_DOMAIN"
+    echo "  ⚠ Offline mode: using last known IP $EXISTING_IP for $TARGET (Terraform skipped)"
+    echo "    LAST RESORT — owner approval required; state is not refreshed or verified."
+}
+
 preflight_checks() {
     guard_source_ref
     check_prerequisites
@@ -92,6 +128,10 @@ preflight_checks() {
     fi
 
     apply_target_vars
+
+    # Resolve --offline IPs only after target tokens are loaded (Hetzner API /
+    # Cloudflare). No-op unless --offline was requested.
+    resolve_offline_ip
 
     # DNS token is mandatory for a real deploy — update_cloudflare_dns would
     # otherwise skip silently and report success with a stale record.

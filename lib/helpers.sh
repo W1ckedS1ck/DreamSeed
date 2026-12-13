@@ -126,6 +126,30 @@ read_target_ip() {
     printf '%s\n' "$ip"
 }
 
+# Origin IPv4 from the Cloudflare A record. Works for proxied (orange-cloud)
+# records too — the API exposes the origin content even though DNS answers with
+# edge IPs. Used by --offline to detect a stale local IP cache.
+cf_a_record_ip() {
+    local domain="$1"
+    [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || return 1
+    local zone_id
+    zone_id=$(_cf_zone_id "$domain") || return 1
+    _cfcurl --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
+        "https://api.cloudflare.com/client/v4/zones/$zone_id/dns_records?type=A&name=$domain" \
+        | jq -r '(.result[0].content // empty)' 2>/dev/null
+}
+
+# Authoritative Hetzner server IPv4 by name (dreamseed-<environment>).
+# Source of truth when both the DNS record and the local cache are stale,
+# e.g. the box was re-provisioned but a later Ansible phase failed.
+hcloud_server_ip() {
+    local name="$1"
+    [[ -n "${HCLOUD_TOKEN:-}" && -n "$name" ]] || return 1
+    _cfcurl --config <(_bearer_auth "$HCLOUD_TOKEN") \
+        "https://api.hetzner.cloud/v1/servers?name=$name" \
+        | jq -r '(.servers[0].public_net.ipv4.ip // empty)' 2>/dev/null
+}
+
 _cfcurl() { curl -s --connect-timeout 5 --max-time 15 "$@"; }
 
 # Auth header via process substitution (not argv) — token stays out of ps aux.
