@@ -165,6 +165,18 @@
     mode: "0644"
   notify: Restart Fail2ban
 
+# Was only present on the server by hand: a fresh deploy referenced an
+# action.d file that did not exist and fail2ban would not start.
+- name: Deploy Cloudflare edge-ban action (referenced by the web jails)
+  become: true
+  ansible.builtin.copy:
+    src: cloudflare-token.conf
+    dest: /etc/fail2ban/action.d/cloudflare-token.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Fail2ban
+
 - name: Deploy custom Fail2ban jails
   become: true
   ansible.builtin.template:

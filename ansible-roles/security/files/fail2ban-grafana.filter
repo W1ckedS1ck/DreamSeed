@@ -3,5 +3,5 @@
 # form). ignoreregex drops session-expiry 401s on other /grafana/api/* calls.
 
 [Definition]
-failregex = ^<HOST> - \S+ \[.*\] "(?:GET|POST|HEAD) \/grafana[^"]*" (?:401)
+failregex = ^<HOST> - \S+ \[.*\] "(?:GET|POST|HEAD) \/grafana(?:\/| )[^"]*" (?:401)
 ignoreregex = \/grafana\/api\/(?!login)
