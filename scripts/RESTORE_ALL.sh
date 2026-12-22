@@ -14,6 +14,21 @@ if ! flock -n -x 9; then
     exit 1
 fi
 
+# ==== Block the hourly backup/upload cron for the restore duration ====
+# smart_backup.sh (:00) and upload_backups_to_gdrive.sh (:05) take their own
+# locks. Without these, a restore overlapping the hour could upload a
+# half-imported DB / half-extracted webroot as the newest cloud backup.
+exec 201>"$LOCK_DIR/smart_backup.lock"
+exec 202>"$LOCK_DIR/upload_gdrive.lock"
+if ! flock -w 600 201; then
+    echo "ERROR: smart_backup is running (waited 10 min) — retry after it finishes"
+    exit 1
+fi
+if ! flock -w 600 202; then
+    echo "ERROR: cloud upload is running (waited 10 min) — retry after it finishes"
+    exit 1
+fi
+
 # ==== Load shared functions ====
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=common_functions.sh
