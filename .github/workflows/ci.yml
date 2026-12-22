@@ -306,7 +306,7 @@ jobs:
           else
             REF="HEAD~1"
           fi
-          if git merge-base --is-ancestor "$REF" HEAD 2>/dev/null && git diff --name-only "$REF"...HEAD -- renovate.json | grep -q .; then
+          if git merge-base --is-ancestor "$REF" HEAD 2>/dev/null && grep -q . < <(git diff --name-only "$REF"...HEAD -- renovate.json); then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"

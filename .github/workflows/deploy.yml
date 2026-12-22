@@ -635,7 +635,7 @@ jobs:
             # older publishes leaked artifact.tar into the site — never re-add it
             find "$dl/site" -name artifact.tar -delete
             # --update=none (not -n, deprecated/non-portable): never clobber this run's files
-            cp -r --update=none "$dl/site/." /tmp/pages-site/
+            cp -a --update=none "$dl/site/." /tmp/pages-site/
             merged=$((merged + 1))
           done
           if [ "$merged" -eq 0 ]; then

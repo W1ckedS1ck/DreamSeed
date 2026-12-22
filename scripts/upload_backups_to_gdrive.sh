@@ -47,7 +47,7 @@ TILES_DIR="$LOCAL_BACKUP_DIR/tiles"
 RCLONE_REMOTE="${RCLONE_REMOTE:-gdrive-crypt}"
 
 # Fail if crypt remote is not configured — plaintext fallback is a security risk
-if ! rclone listremotes 2>/dev/null | grep -qF "${RCLONE_REMOTE}:"; then
+if ! grep -qF "${RCLONE_REMOTE}:" < <(rclone listremotes 2>/dev/null); then
     echo "ERROR: $RCLONE_REMOTE remote not found — backup encryption disabled"
     echo "ERROR: Set RCLONE_CRYPT_PASSWORD and redeploy to create crypt remote"
     exit 1
@@ -92,7 +92,7 @@ upload_new_files() {
     export RCLONE_CMD_TIMEOUT="$timeout"
 
     while IFS= read -r base; do
-        if printf '%s\n' "$existing_present" | grep -qxF "$base"; then
+        if grep -qxF "$base" <<< "$existing_present"; then
             continue
         fi
         local full="$local_dir/$base"
