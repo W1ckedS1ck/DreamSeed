@@ -103,11 +103,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ steps.parse.outputs.target }}
+          IP: ${{ steps.parse.outputs.ip }}
           PERMISSION: ${{ steps.check.outputs.permission }}
           ISSUE: ${{ github.event.issue.number }}
           USER: ${{ github.event.comment.user.login }}
           REPO: ${{ github.repository }}
         run: |
+          # An arbitrary -i IP would send deploy secrets to a host the caller
+          # controls, so only admins may override the server IP.
+          if [[ -n "$IP" ]] && [[ "$PERMISSION" != "admin" ]]; then
+            gh issue comment "$ISSUE" \
+              --repo "$REPO" \
+              --body "⛔ @$USER — the -i IP override requires **admin** permissions (your role: $PERMISSION)."
+            echo "::error::-i IP override requires admin (got $PERMISSION)"
+            exit 1
+          fi
           if [[ "$TARGET" =~ ^prod ]] && [[ "$PERMISSION" != "admin" ]]; then
             gh issue comment "$ISSUE" \
               --repo "$REPO" \

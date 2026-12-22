@@ -362,7 +362,7 @@ jobs:
     name: Deploy Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Push-only: loads real secrets and executes PR-modified code — never run on PRs.
+    # Push-only: executes the full deploy.sh path from the pushed ref.
     if: github.event_name != 'pull_request'
     # Smoke-test the REAL deploy.sh orchestration path (CLI parsing, target
     # resolution, .env parsing, preflight, playbook presence + syntax) — the
@@ -379,22 +379,24 @@ jobs:
         run: echo "Deploy Check started at $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
       - uses: $/.github/actions/setup-terraform
       - uses: $/.github/actions/setup-ansible
-      - uses: $/.github/actions/setup-secrets
-        with:
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
-          vault-password: ${{ secrets.VAULT_PASSWORD }}
-      - uses: $/.github/actions/setup-env
-        with:
-          hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
-          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
-          vault_password: ${{ secrets.VAULT_PASSWORD }}
-      - name: Target config
+      # No real secrets: check mode only validates orchestration (the same
+      # run passes locally with a throwaway key and placeholder values).
+      - name: Ephemeral SSH key
+        run: ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/deploy_key"
+      - name: Placeholder .env
         run: |
-          cat >> secrets/.env << 'EOF'
-          DEV_HETZ_SSH_KEY_NAME=Vitali.pub
-          DEV_HETZ_PRIMARY_IP_NAME=primary_ip-1
-          DEV_HETZ_SERVER_TYPE=cx23
-          EOF
+          mkdir -p secrets
+          {
+            echo "HCLOUD_TOKEN=dummy"
+            echo "DB_PASS=dummy"
+            echo "GRAFANA_PASS=dummy"
+            echo "SSH_PRIVATE_KEY_PATH=$RUNNER_TEMP/deploy_key"
+            echo "SSH_PUBLIC_KEY_PATH=$RUNNER_TEMP/deploy_key.pub"
+            echo "DEV_HETZ_SSH_KEY_NAME=Vitali.pub"
+            echo "DEV_HETZ_PRIMARY_IP_NAME=primary_ip-1"
+            echo "DEV_HETZ_SERVER_TYPE=cx23"
+          } > secrets/.env
+          chmod 600 secrets/.env
       - name: Run Deploy Check (deploy.sh -c)
         env:
           GIT_REF: refs/heads/dev
