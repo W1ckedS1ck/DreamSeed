@@ -28,6 +28,10 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Per-run body file: a predictable /tmp name is a symlink/TOCTOU target.
+BODY_TMP="$(mktemp "${TMPDIR:-/tmp}/verify_prod_body.XXXXXX")"
+trap 'rm -f "$BODY_TMP"' EXIT
+
 HOST="${DREAMSEED_HOST:-dream}"
 DOMAIN="${DREAMSEED_DOMAIN:-}"
 SINCE="24 hours ago"
@@ -120,7 +124,7 @@ http() {
     # http <path> <extra curl args...> — prints "code time size body"
     local path="$1"
     shift
-    curl -sk -m 20 -o /tmp/verify_prod_body.$$ -w '%{http_code} %{time_total} %{size_download}' \
+    curl -sk -m 20 -o "$BODY_TMP" -w '%{http_code} %{time_total} %{size_download}' \
         "$@" "https://$DOMAIN$path" 2>/dev/null
 }
 
@@ -141,7 +145,6 @@ outside_in() {
         else
             fail "$path → $code, expected $want"
         fi
-        rm -f /tmp/verify_prod_body.$$
     done
 
     # Health endpoint body: 200 alone is not proof that the bot is alive.
@@ -450,8 +453,6 @@ www_edits
 [ "$WWW_ONLY" -eq 0 ] && drift
 [ "$RUN_AUDIT" -eq 1 ] && server_audit
 
-# tempfile cleanup (the body file is recreated per request)
-rm -f /tmp/verify_prod_body.$$
 
 printf '\n%s═══ TOTAL ═══%s\n' "$C" "$N"
 if [ "$fails" -eq 0 ] && [ "$warns" -eq 0 ]; then

@@ -115,12 +115,17 @@ check_services() {
     output=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
         -o LogLevel=ERROR \
         -i "$SSH_KEY" "ubuntu@$SERVER_IP" \
-        "bash '${scripts_dir_remote}/check_services.sh'" 2>&1)
+        "CHECK_SERVICES_STRICT=1 bash '${scripts_dir_remote}/check_services.sh'" 2>&1)
     rc=$?
     set -e
     [[ -n "${DEBUG:-}" ]] && echo "    [DEBUG] SSH exit code: $rc"
 
     echo "$output"
+    if [[ "$rc" -eq 75 ]]; then
+        echo "  ⚠ Post-deploy checks skipped: another check held the lock for 2 min"
+        echo "    The 5-min timer will verify the server and alert on real failure."
+        rc=0
+    fi
 
     if [[ "$rc" -eq 0 ]]; then
         # The script's own verdict line (✅/❌) is already in $output — don't

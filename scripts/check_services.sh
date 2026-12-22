@@ -8,10 +8,19 @@ LOCK_DIR="${HOME:-/root}/.locks"
 mkdir -p "$LOCK_DIR"
 LOCK_FILE="$LOCK_DIR/check_services.lock"
 exec 200>"$LOCK_FILE"
-flock -n 200 || {
-    echo "check_services already running, skipping"
-    exit 0
-}
+if [[ "${CHECK_SERVICES_STRICT:-0}" == "1" ]]; then
+    # Called from deploy.sh: wait for a concurrent timer run instead of
+    # reporting success without having checked anything.
+    flock -w 120 200 || {
+        echo "check_services lock busy for 120s"
+        exit 75
+    }
+else
+    flock -n 200 || {
+        echo "check_services already running, skipping"
+        exit 0
+    }
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common_functions.sh"
