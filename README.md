@@ -314,7 +314,7 @@ CI (12 jobs, 11 required for merge): ShellCheck · ansible-lint · **Terraform**
 - **Deploy:** GitHub `production` environment approval gate on every prod run (manual approve step)
 - **Destroy:** typed `destroy <target>` confirmation input + the same approval gate
 - **Rollback:** requires typing `rollback <environment>` (e.g. `rollback prod-hetz`) in the workflow input
-- **Prod infra mutations** (deploy / `terraform apply` / Grafana Cloud / weekly security update) require environment approval in GitHub Actions
+- **Prod infra mutations** (deploy / `terraform apply` / Grafana Cloud) require environment approval in GitHub Actions; the weekly security update runs without the gate by design (it skips while a deploy is in progress)
 - **Terraform Cloud** isolates state files per environment
 - **CI enforces** lint, security scan, secret scan, and terraform validation before any merge
 

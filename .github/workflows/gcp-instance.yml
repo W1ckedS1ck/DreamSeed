@@ -36,7 +36,7 @@ on:
         options: [paid, free]
         default: paid
       confirm:
-        description: 'Destroy confirmation — type "destroy dev-gcp"'
+        description: 'Destroy confirmation — type "destroy gcp"'
         required: false
         type: string
 

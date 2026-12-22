@@ -134,6 +134,14 @@ jobs:
           fi
           set -e
 
+          # Never upgrade packages while a deploy is provisioning the same box
+          # (the scheduled run is intentionally not approval-gated).
+          if $SSH "sudo test -f /tmp/.dreamseed_deploying" 2>/dev/null; then
+            echo "::warning::Deploy in progress on $IP — skipping the package update"
+            echo "status=deploy-in-progress" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           echo "=== Before: available updates ==="
           BEFORE=$($SSH "apt list --upgradable 2>/dev/null | grep -v 'Listing...' || true")
           TOTAL=$(echo "$BEFORE" | grep -c . || true)
@@ -272,6 +280,8 @@ jobs:
 
           if [ "$STATUS" = "unreachable" ]; then
             MSG="❌ *Server Update* — ${TARGET}${N}📅 $(date '+%Y-%m-%d %H:%M')${N}SSH unreachable"
+          elif [ "$STATUS" = "deploy-in-progress" ]; then
+            MSG="⏭️ *Server Update skipped* — ${TARGET}${N}📅 $(date '+%Y-%m-%d %H:%M')${N}Deploy in progress"
           elif [ "$STATUS" = "apt-failed" ]; then
             MSG="❌ *Server Update FAILED* — ${TARGET}${N}📅 $(date '+%Y-%m-%d %H:%M')${N}🖥 ${DOMAIN}${N}⚠️ apt upgrade failed (exit ${APT_RC})${N}Remaining: ${AFTER}${TG_KERNEL}${TG_REBOOT}"
           elif [ "$UPDATE_OUTCOME" != "success" ]; then
