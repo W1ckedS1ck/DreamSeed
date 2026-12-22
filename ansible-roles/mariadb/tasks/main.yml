@@ -15,6 +15,14 @@
     mode: "0644"
   notify: Restart MariaDB
 
+# --help parses the full config and exits without starting the server
+# (MariaDB has no --validate-config). A bad fragment fails the play before
+# the Restart handler runs, so the running server keeps its old config.
+- name: Validate MariaDB configuration
+  become: true
+  ansible.builtin.command: mariadbd --help --verbose
+  changed_when: false
+
 - name: Remove stale my.cnf from conf.d
   become: true
   ansible.builtin.file:

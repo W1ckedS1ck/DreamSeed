@@ -52,8 +52,9 @@
     name: systemd-journald
     state: restarted
 
+# Reload (HUP) re-reads the config without dropping the log socket.
 - name: Restart rsyslog
   become: true
   ansible.builtin.systemd:
     name: rsyslog
-    state: restarted
+    state: reloaded

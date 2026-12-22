@@ -1,7 +1,9 @@
 ---
+# Reload (USR2) is graceful and re-reads the pool config; the name is kept so
+# every existing notify keeps working.
 - name: Restart PHP-FPM
   become: true
   ansible.builtin.systemd:
     name: "php{{ php_version }}-fpm"
-    state: restarted
+    state: reloaded
     daemon_reload: true

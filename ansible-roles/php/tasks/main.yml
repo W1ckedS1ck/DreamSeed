@@ -27,6 +27,12 @@
     mode: "0644"
   notify: Restart PHP-FPM
 
+# Must pass before the reload handler runs: a broken ini keeps the old config.
+- name: Validate PHP-FPM configuration
+  become: true
+  ansible.builtin.command: "php-fpm{{ php_version }} -t"
+  changed_when: false
+
 - name: Flush handlers
   ansible.builtin.meta: flush_handlers
 
