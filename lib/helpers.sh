@@ -150,7 +150,9 @@ hcloud_server_ip() {
         | jq -r '(.servers[0].public_net.ipv4.ip // empty)' 2>/dev/null
 }
 
-_cfcurl() { curl -s --connect-timeout 5 --max-time 15 "$@"; }
+# -f: HTTP errors must be failures, not empty-but-successful responses
+# (an empty 4xx body used to look like "no record exists").
+_cfcurl() { curl -fsS --connect-timeout 5 --max-time 15 "$@"; }
 
 # Auth header via process substitution (not argv) — token stays out of ps aux.
 # Usage: curl ... --config <(_bearer_auth "$TOKEN") ...

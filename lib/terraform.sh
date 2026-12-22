@@ -41,6 +41,15 @@ terraform_init_if_needed() {
     fi
 }
 
+# Delete DNS records for every name a deploy can create. Errors never block a destroy.
+cleanup_dns_records() {
+    delete_cloudflare_dns "$DEPLOY_DOMAIN" || true
+    if [[ "${DEPLOY_DOMAIN//[^.]/}" == "." ]]; then
+        delete_cloudflare_dns "www.$DEPLOY_DOMAIN" || true
+    fi
+    [[ "$TARGET" =~ ^prod ]] || delete_cloudflare_dns "ssh.$DEPLOY_DOMAIN" || true
+}
+
 terraform_destroy() {
     if [[ "$TTY" == "false" ]]; then
         [[ "${CI_DESTROY_CONFIRM:-}" == "yes" ]] || {
@@ -85,15 +94,10 @@ terraform_destroy() {
     }
     terraform_select_workspace >>"$DEPLOY_TF_LOG" 2>&1 || step_fail "Failed to select Terraform workspace: $TF_WORKSPACE"
 
-    # Clean up Cloudflare DNS records regardless of state: deploys create apex
-    # + www (apex domains) and ssh.<domain> (non-prod). Errors never block a destroy.
-    delete_cloudflare_dns "$DEPLOY_DOMAIN" || true
-    if [[ "${DEPLOY_DOMAIN//[^.]/}" == "." ]]; then
-        delete_cloudflare_dns "www.$DEPLOY_DOMAIN" || true
-    fi
-    [[ "$TARGET" =~ ^prod ]] || delete_cloudflare_dns "ssh.$DEPLOY_DOMAIN" || true
-
+    # DNS is cleaned only AFTER the server is gone: deleting it first turned a
+    # failed destroy into a live site with no DNS.
     _tf show -no-color 2>/dev/null | grep -q "No state" && {
+        cleanup_dns_records
         echo "  No resources to destroy"
         return 0
     }
@@ -183,6 +187,8 @@ terraform_destroy() {
         grep -q "Destroy complete" "$TF_TMP_OUT" || step_fail "Terraform destroy failed (exit $tf_exit, check $DEPLOY_TF_LOG)"
     fi
     cat "$TF_TMP_OUT" >>"$DEPLOY_TF_LOG" && rm -f "$TF_TMP_OUT"
+
+    cleanup_dns_records
 
     rm -f "$SCRIPT_DIR/secrets/tfstate-backup/${TF_WORKSPACE}"_*.tfstate 2>/dev/null
 

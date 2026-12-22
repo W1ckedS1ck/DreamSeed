@@ -196,13 +196,15 @@ jobs:
           fi
 
           echo "=== Services check ==="
+          WEB_OK=0
           for svc in nginx apache2 php8.3-fpm mariadb victoria-metrics grafana-server fail2ban telegram-bot; do
-            if grep -q active < <($SSH "systemctl is-active $svc" 2>/dev/null); then
+            # is-active --quiet: `grep -q active` also matched "inactive".
+            if $SSH "systemctl is-active --quiet $svc" 2>/dev/null; then
               echo "[OK] $svc"
               if [ "$svc" = "nginx" ] || [ "$svc" = "apache2" ]; then WEB_OK=1; fi
             fi
           done
-          [ -n "$WEB_OK" ] || echo "[FAIL] web server (neither nginx nor apache2 active)"
+          [ "$WEB_OK" -eq 1 ] || echo "[FAIL] web server (neither nginx nor apache2 active)"
 
           UPDATED_NUM=$(echo "$UPGRADED" | grep -oP '^\d+' || echo "0")
           UPDATED_LIST=$(echo "$RESULT" | grep "^Setting up " | sed 's/Setting up //;s/ (.*\.\.\.)//')
@@ -228,6 +230,12 @@ jobs:
               echo "$UPDATED_LIST"
               echo "EOF"
             } >> "$GITHUB_ENV"
+          fi
+
+          # A box with no web server is broken even if apt succeeded.
+          if [ "$WEB_OK" -ne 1 ]; then
+            echo "::error::No web server (nginx/apache2) active on $IP"
+            exit 1
           fi
 
       - name: Update Cloudflare real IP ranges
