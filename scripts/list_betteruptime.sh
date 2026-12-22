@@ -132,27 +132,27 @@ fetch_and_format "outgoing-webhooks" "OUTGOING WEBHOOKS"
 fetch_and_format "status-pages" "STATUS PAGES"
 
 # Sections and resources are children of the (single) status page.
-SP_ID=$(curl -s "$API/status-pages" --config <(bu_auth) \
-    | python3 -c "import sys,json; d=json.load(sys.stdin).get('data',[]); print(d[0]['id'] if d else '')" 2>/dev/null)
+sp_json=$(curl -s "$API/status-pages" --config <(bu_auth))
+SP_ID=$(python3 -c "import sys,json; d=json.load(sys.stdin).get('data',[]); print(d[0]['id'] if d else '')" <<<"$sp_json" 2>/dev/null)
 
 if [[ -n "$SP_ID" ]]; then
     label="STATUS PAGE SECTIONS"
     echo -e "${CYAN}${label}${NC}"
     printf "${CYAN}%*s${NC}\n" "${#label}" | tr ' ' '─'
-    curl -s "$API/status-pages/$SP_ID/sections?per_page=50" --config <(bu_auth) \
-        | python3 -c "
+    sections_json=$(curl -s "$API/status-pages/$SP_ID/sections?per_page=50" --config <(bu_auth))
+    python3 -c "
 import sys, json
 for s in json.load(sys.stdin).get('data', []):
     a = s['attributes']
     print('  %s (position %s)' % (a.get('name', '-'), a.get('position', '-')))
-"
+" <<<"$sections_json"
     echo
 
     label="STATUS PAGE RESOURCES"
     echo -e "${CYAN}${label}${NC}"
     printf "${CYAN}%*s${NC}\n" "${#label}" | tr ' ' '─'
-    curl -s "$API/status-pages/$SP_ID/resources?per_page=50" --config <(bu_auth) \
-        | python3 -c "
+    resources_json=$(curl -s "$API/status-pages/$SP_ID/resources?per_page=50" --config <(bu_auth))
+    python3 -c "
 import sys, json
 for r in json.load(sys.stdin).get('data', []):
     a = r['attributes']
@@ -164,7 +164,7 @@ for r in json.load(sys.stdin).get('data', []):
         a.get('status_page_section_id', '-')))
     if a.get('explanation'):
         print('    %s' % a['explanation'])
-"
+" <<<"$resources_json"
     echo
 fi
 

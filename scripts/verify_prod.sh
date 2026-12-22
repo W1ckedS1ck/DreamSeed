@@ -221,14 +221,16 @@ outside_in() {
         zone="$(dig +noall +answer SOA "$DOMAIN" 2>/dev/null | awk 'NR==1 {sub(/\.$/, "", $1); print $1}')"
         zone_id=""
         if [ -n "$zone" ]; then
-            zone_id="$(curl -fsS -m 10 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-                -G --data-urlencode "name=$zone" "https://api.cloudflare.com/client/v4/zones" 2>/dev/null |
-                python3 -c 'import sys,json; d=json.load(sys.stdin); print(d["result"][0]["id"] if d.get("result") else "", end="")' 2>/dev/null || true)"
+            local zones_json
+            # Token via --config, never -H (argv is visible in ps aux).
+            zones_json="$(curl -fsS -m 10 --config <(printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_API_TOKEN") \
+                -G --data-urlencode "name=$zone" "https://api.cloudflare.com/client/v4/zones" 2>/dev/null || true)"
+            zone_id="$(python3 -c 'import sys,json; d=json.load(sys.stdin); print(d["result"][0]["id"] if d.get("result") else "", end="")' <<<"$zones_json" 2>/dev/null || true)"
         fi
 
         cf_a() { # fqdn -> newline-separated origin IPs; non-zero on API failure
             local body
-            body="$(curl -fsS -m 10 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            body="$(curl -fsS -m 10 --config <(printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_API_TOKEN") \
                 -G --data-urlencode "type=A" --data-urlencode "name=$1" \
                 "https://api.cloudflare.com/client/v4/zones/$zone_id/dns_records" 2>/dev/null)" || return 1
             printf '%s' "$body" |
