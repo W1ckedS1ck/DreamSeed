@@ -127,7 +127,13 @@
           # first, so rm -rf can actually remove the mountpoint.
           mountpoint -q "$_bak/core/cache" && umount "$_bak/core/cache" || true
           rm -rf "$_bak" 2>/dev/null || true
-          chown -R www-data:www-data "$_web"
+          # Code stays root-owned; only runtime-writable dirs belong to
+          # www-data (the security playbook re-asserts this every deploy).
+          chown -R root:www-data "$_web"
+          chmod -R g+rX "$_web"
+          for _p in assets uploads core/cache core/logs core/export; do
+              if [ -d "$_web/$_p" ]; then chown -R www-data:www-data "$_web/$_p"; fi
+          done
         executable: /bin/bash
       changed_when: true
       when: restore_latest_project.stdout | trim != ""

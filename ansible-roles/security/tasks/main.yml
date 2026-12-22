@@ -348,19 +348,22 @@
     append: true
 
 # Group-write only on MODX-writable paths; core/ PHP stays read-only for www-data.
-- name: Grant www-data group write access on writable paths (files + setgid dirs)
+- name: Grant www-data write access only on runtime-writable paths
   become: true
   ansible.builtin.shell:
     cmd: |
       set -euo pipefail
       _web="{{ web_root }}"
       [ -d "$_web" ] || exit 0
-      for _p in assets uploads core/cache core/logs core/export core/packages core/components; do
+      # Code (core/packages, core/components, manager, connectors, PHP in
+      # assets) stays root-owned and read-only for www-data. Package installs
+      # are an admin action and may chmod temporarily.
+      for _p in assets uploads core/cache core/logs core/export; do
           if [ -d "$_web/$_p" ]; then
               chmod -R g+w "$_web/$_p"
+              find "$_web/$_p" -type d -exec chmod g+s {} +
           fi
       done
-      find "$_web" -type d -exec chmod g+s {} +
     executable: /bin/bash
   changed_when: false
 
