@@ -45,6 +45,21 @@ jobs:
       - name: 🚀 Start
         run: echo "Terraform plan started at $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
 
+      - name: Validate provider/workspace pair
+        env:
+          PROV: ${{ inputs.provider }}
+          WS: ${{ inputs.workspace }}
+        run: |
+          # The dropdowns are independent: reject nonsensical combinations
+          # before any credentials are selected.
+          case "$PROV:$WS" in
+            aws:prod | aws:dev-aws | hetzner:dev-hetz | hetzner:prod-hetz | cloudflare:cloudflare | cloudflare:cloudflare-prod) ;;
+            *)
+              echo "::error::unsupported provider/workspace pair: $PROV/$WS"
+              exit 1
+              ;;
+          esac
+
       - name: Mask secrets
         uses: $/.github/actions/mask-secrets
         env:

@@ -485,4 +485,6 @@ jobs:
               print(f"| {icon.get(result, '❔')} {name} | {result} |")
           print()
           print("❌ **CI failed**" if failed else "✅ **All checks passed**")
+          # A required check must not be green when a dependency failed.
+          sys.exit(1 if failed else 0)
           PY
