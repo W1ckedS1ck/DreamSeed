@@ -177,6 +177,29 @@
     mode: "0644"
   notify: Restart Fail2ban
 
+# Curl config read by the cloudflare-token action (--config). Keeps the token
+# out of every process argv; 0600 root because fail2ban runs as root.
+- name: Deploy Cloudflare API credentials for the edge-ban action
+  become: true
+  no_log: true
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/cloudflare-token.curl
+    content: |
+      header = "Authorization: Bearer {{ cloudflare_firewall_token }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: cloudflare_firewall_token | default('', true) | length > 0
+  notify: Restart Fail2ban
+
+- name: Remove Cloudflare API credentials when no token is configured
+  become: true
+  ansible.builtin.file:
+    path: /etc/fail2ban/cloudflare-token.curl
+    state: absent
+  when: cloudflare_firewall_token | default('', true) | length == 0
+  notify: Restart Fail2ban
+
 - name: Deploy custom Fail2ban jails
   become: true
   ansible.builtin.template:

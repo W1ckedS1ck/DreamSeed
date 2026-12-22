@@ -21,7 +21,7 @@ filter = sshd[publickey=any]
 enabled     = true
 port        = http,https
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-modx-admin"]
+action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-modx-admin"]
 {% else %}
 banaction   = none
 {% endif %}
@@ -46,7 +46,7 @@ bantime  = 3600
 enabled     = true
 port        = http,https
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-grafana"]
+action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-grafana"]
 {% else %}
 banaction   = none
 {% endif %}
@@ -69,7 +69,7 @@ bantime     = 1h
 enabled     = true
 port        = http,https
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-botsearch"]
+action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-botsearch"]
 {% else %}
 banaction   = none
 {% endif %}
@@ -85,7 +85,7 @@ bantime     = 12h
 enabled     = true
 port        = http,https
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-bad-request"]
+action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-bad-request"]
 {% else %}
 banaction   = none
 {% endif %}
@@ -137,7 +137,7 @@ bantime  = 1h
 [recidive]
 enabled  = true
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action   = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-recidive"]
+action   = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-recidive"]
 {% else %}
 banaction = none
 {% endif %}
