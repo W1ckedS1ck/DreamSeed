@@ -136,7 +136,7 @@ jobs:
 
           # Never upgrade packages while a deploy is provisioning the same box
           # (the scheduled run is intentionally not approval-gated).
-          if $SSH "sudo test -f /tmp/.dreamseed_deploying" 2>/dev/null; then
+          if $SSH "sudo test -f /run/dreamseed/deploying" 2>/dev/null; then
             echo "::warning::Deploy in progress on $IP — skipping the package update"
             echo "status=deploy-in-progress" >> "$GITHUB_OUTPUT"
             exit 0

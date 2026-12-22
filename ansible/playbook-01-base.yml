@@ -26,11 +26,24 @@
       changed_when: false
       timeout: 120
 
+    # Root-owned /run path: a marker in sticky /tmp could be planted by the
+    # ubuntu user to suppress checks. /run/dreamseed is 0755 root:root.
+    - name: Create deploy marker directory
+      become: true
+      ansible.builtin.file:
+        path: /run/dreamseed
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
     - name: Mark deploy in progress (suppress check-services false alerts)
       become: true
       ansible.builtin.file:
-        path: /tmp/.dreamseed_deploying
+        path: /run/dreamseed/deploying
         state: touch
+        owner: root
+        group: root
         mode: "0644"
 
   roles:

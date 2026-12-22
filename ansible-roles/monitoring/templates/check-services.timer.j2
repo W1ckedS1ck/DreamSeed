@@ -2,7 +2,7 @@
 Description=DreamSeed services health check timer (every 5 minutes)
 
 [Timer]
-# Short delay is enough — deploys are covered by the /tmp/.dreamseed_deploying marker.
+# Short delay is enough — deploys are covered by the /run/dreamseed/deploying marker.
 OnBootSec=2min
 OnUnitActiveSec=5min
 AccuracySec=5s

@@ -110,7 +110,7 @@ check_services() {
     ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
         -o LogLevel=ERROR \
         -i "$SSH_KEY" "ubuntu@$SERVER_IP" \
-        "sudo rm -f /tmp/.dreamseed_deploying" 2>/dev/null || true
+        "sudo rm -f /run/dreamseed/deploying" 2>/dev/null || true
     set +e
     output=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
         -o LogLevel=ERROR \

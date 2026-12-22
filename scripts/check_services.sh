@@ -30,8 +30,8 @@ source "$SCRIPT_DIR/common_functions.sh"
 # (>30 min, e.g. left behind by a failed deploy) is ignored — checks resume.
 # The heartbeat is still pushed so the "Not Running" alert doesn't false-fire
 # during a >10-min deploy (checks are intentionally paused, not broken).
-if [ -f /tmp/.dreamseed_deploying ]; then
-    _deploy_marker_mtime=$(stat -c %Y /tmp/.dreamseed_deploying 2>/dev/null || echo 0)
+if [ -f /run/dreamseed/deploying ]; then
+    _deploy_marker_mtime=$(stat -c %Y /run/dreamseed/deploying 2>/dev/null || echo 0)
     if [ $(($(date +%s) - _deploy_marker_mtime)) -lt 1800 ]; then
         # Fresh server, early deploy: playbook-06 hasn't rendered .env yet.
         # The skip path only needs the DOMAIN label — don't hard-fail on .env.
