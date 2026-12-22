@@ -111,7 +111,9 @@ preflight_checks() {
 
     # Prod: full setup only when keys are missing; otherwise reconcile heartbeat
     # period/grace every deploy so drift can't silently weaken the dead-man switch.
-    if [[ "$TARGET" =~ ^prod && -n "${BETTERUPTIME_API_TOKEN:-}" ]]; then
+    # Never in check/dry-run: those modes must not mutate anything.
+    if [[ "$TARGET" =~ ^prod && -n "${BETTERUPTIME_API_TOKEN:-}" &&
+        "$DESTROY_MODE" == "false" && "$CHECK_MODE" == "false" && "$DRY_RUN" == "false" ]]; then
         if [[ -z "${BETTERUPTIME_BACKUP_KEY:-}" ]]; then
             if bash "$SCRIPT_DIR/scripts/setup_betteruptime.sh" --write-env; then
                 resolve_env_file "$ENV_FILE"

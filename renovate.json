@@ -249,8 +249,9 @@
       "automergeStrategy": "squash"
     },
     {
-      "description": "Group Terraform CLI — setup-terraform action default + ci.yml TERRAFORM_VERSION in sync",
+      "description": "Group Terraform CLI — setup-terraform action default + ci.yml TERRAFORM_VERSION in sync (automerge patch only)",
       "matchPackageNames": ["hashicorp/terraform"],
+      "matchUpdateTypes": ["patch", "digest"],
       "groupName": "Terraform CLI",
       "labels": ["terraform"],
       "automerge": true,
@@ -347,6 +348,12 @@
       "description": "Require review for non-major GitHub Actions updates, including digest/SHA bumps — CI changes must not automerge",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
+      "automerge": false
+    },
+    {
+      "description": "Runtime versions in ansible/group_vars must not automerge",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["ansible/group_vars/all.yml"],
       "automerge": false
     }
   ]
