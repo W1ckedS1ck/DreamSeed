@@ -220,7 +220,7 @@ jobs:
           OUT=$(ssh ubuntu@"$SERVER_IP" "rclone lsf 'gdrive-crypt:DreamSeed/backups/project-test/' --files-only 2>/dev/null; rclone lsf 'gdrive-crypt:DreamSeed/backups/db-test/' --files-only 2>/dev/null")
           FAILED=0
           if [ -n "$PROJ" ]; then
-            if printf '%s\n' "$OUT" | grep -qxF "$PROJ"; then
+            if grep -qxF "$PROJ" <<< "$OUT"; then
               echo "cloud_project=present"
             else
               echo "cloud_project=MISSING"
@@ -230,7 +230,7 @@ jobs:
             echo "cloud_project=skipped (unchanged)"
           fi
           if [ -n "$DB" ]; then
-            if printf '%s\n' "$OUT" | grep -qxF "$DB"; then
+            if grep -qxF "$DB" <<< "$OUT"; then
               echo "cloud_db=present"
             else
               echo "cloud_db=MISSING"
@@ -751,7 +751,7 @@ jobs:
             find "$dl/site" -name artifact.tar -delete
             # --update=none (not -n, non-portable): never clobber this run's
             # files, but keep every older run's screenshots/code map.
-            cp -r --update=none "$dl/site/." /tmp/pages-site/
+            cp -a --update=none "$dl/site/." /tmp/pages-site/
             merged=$((merged + 1))
           done
           if [ "$merged" -eq 0 ]; then

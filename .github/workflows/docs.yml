@@ -126,7 +126,7 @@ jobs:
             # older publishes leaked artifact.tar into the site — never re-add it
             find "$dl/site" -name artifact.tar -delete
             # --update=none: never clobber the code map this run just built
-            cp -r --update=none "$dl/site/." _site/
+            cp -a --update=none "$dl/site/." _site/
             merged=$((merged + 1))
           done
           if [ "$merged" -eq 0 ]; then
@@ -171,7 +171,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp repo/docs/*.md wiki/ 2>/dev/null || true
-          rm -rf wiki/adr && cp -r repo/docs/adr wiki/adr 2>/dev/null || true
+          rm -rf wiki/adr && cp -a repo/docs/adr wiki/adr 2>/dev/null || true
           rm -f wiki/private.md wiki/.DS_Store 2>/dev/null || true
 
           cd wiki
