@@ -12,10 +12,13 @@ PHP_VERSION="${PHP_VERSION:-8.3}"
 ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}"
 TERRAFORM="${TERRAFORM:-}"
 if [[ -z "$TERRAFORM" ]]; then
-    if command -v tofu &>/dev/null; then
-        TERRAFORM="tofu"
-    elif command -v terraform &>/dev/null; then
+    # Terraform first: the committed .terraform.lock.hcl files pin
+    # registry.terraform.io providers and CI runs Terraform. OpenTofu stays as
+    # a fallback for machines/environments that only ship tofu.
+    if command -v terraform &>/dev/null; then
         TERRAFORM="terraform"
+    elif command -v tofu &>/dev/null; then
+        TERRAFORM="tofu"
     fi
     # Presence is enforced by preflight_checks only when Terraform is actually
     # used. --offline / -i deploys must keep working when the CLI (or the

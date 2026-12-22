@@ -318,7 +318,7 @@ run_terraform_validate() {
         return 0
     fi
     local tf
-    tf=$(command -v tofu || command -v terraform)
+    tf=$(command -v terraform || command -v tofu)
 
     local dirs=() d i
     for d in terraform/aws terraform/hetzner terraform/grafana terraform/cloudflare terraform/gcp; do
@@ -400,7 +400,7 @@ run_terraform_fmt() {
         return 0
     fi
     local tf
-    tf=$(command -v tofu || command -v terraform)
+    tf=$(command -v terraform || command -v tofu)
 
     # Single recursive pass over the whole terraform/ tree (all provider roots).
     # This is the same scope ci.yml used to check with a raw
