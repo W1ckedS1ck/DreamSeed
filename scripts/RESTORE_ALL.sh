@@ -107,6 +107,9 @@ SERVICES_STOPPED=0
 RESTORE_TEMP_DIRS=()
 CLEANED=0
 PROJECT_MOVED=0
+# select_backup_cloud runs in a command substitution: its temp dirs cannot
+# reach RESTORE_TEMP_DIRS, so record them in a file the EXIT trap reads.
+RESTORE_TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/restore_dirs.XXXXXX") && chmod 600 "$RESTORE_TEMP_INDEX"
 
 cleanup_trap() {
     # Idempotent: a second signal during cleanup must not re-run it.
@@ -121,6 +124,12 @@ cleanup_trap() {
     for _d in "${RESTORE_TEMP_DIRS[@]:-}"; do
         rm -rf "$_d" 2>/dev/null || true
     done
+    if [ -f "${RESTORE_TEMP_INDEX:-}" ]; then
+        while IFS= read -r _d; do
+            [ -n "$_d" ] && rm -rf "$_d" 2>/dev/null || true
+        done <"$RESTORE_TEMP_INDEX"
+        rm -f "$RESTORE_TEMP_INDEX"
+    fi
     # Interrupted mid-project-restore: the live webroot is the partial extract,
     # the previous one is in .bak.$$. Put the previous one back.
     if [ "${PROJECT_MOVED:-0}" -eq 1 ] && [ -d "${PROJECT_DIR}.bak.$$" ]; then
@@ -253,7 +262,8 @@ select_backup_cloud() {
         echo -e "${YELLOW}Downloading...${NC}" >&2
         local temp_dir
         temp_dir=$(mktemp -d "${HOME:?}/.tmp_restore_XXXXXX")
-        RESTORE_TEMP_DIRS+=("$temp_dir")
+        # Runs inside $(...): an array append would be lost (see the index file).
+        printf '%s\n' "$temp_dir" >>"${RESTORE_TEMP_INDEX:?RESTORE_TEMP_INDEX not set}"
         # >&2 keeps rclone chatter off stdout — this function's stdout IS the
         # return value when called via command substitution. rclone_retry adds
         # linear-backoff retries like every other rclone call in this repo.
