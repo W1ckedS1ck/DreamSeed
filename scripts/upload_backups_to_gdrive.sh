@@ -93,7 +93,7 @@ upload_new_files() {
     export RCLONE_CMD_TIMEOUT="$timeout"
 
     while IFS= read -r base; do
-        if printf '%s\n' "$existing_present" | grep -qxF "$base"; then
+        if grep -qxF "$base" <<< "$existing_present"; then
             continue
         fi
         local full="$local_dir/$base"

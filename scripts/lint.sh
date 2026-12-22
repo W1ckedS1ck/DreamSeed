@@ -24,7 +24,7 @@ CI_MODE=false
 # Pinned — Renovate tracks these via renovate.json regex managers.
 ZIZMOR_VERSION="1.33.1"
 YAMLLINT_VERSION="1.38.0"
-RENOVATE_VERSION="45.16.1"
+RENOVATE_VERSION="45.48.2"
 
 TOOLS=(
     "shellcheck:shellcheck:brew install shellcheck"
@@ -351,7 +351,7 @@ run_terraform_validate() {
             # Handle ansible-vault encrypted terraform.tfvars (grafana module)
             tfvars_file="$d/terraform.tfvars"
             tfvars_vaulted=""
-            if [[ -f "$tfvars_file" ]] && head -c 16 "$tfvars_file" 2>/dev/null | grep -qF '$ANSIBLE_VAULT'; then
+            if [[ -f "$tfvars_file" ]] && grep -qF '$ANSIBLE_VAULT' < <(head -c 16 "$tfvars_file" 2>/dev/null); then
                 tfvars_vaulted="$tfvars_file.vaulted"
                 mv "$tfvars_file" "$tfvars_vaulted"
                 # Guarantee restore even if interrupted (SIGINT/TERM) between the
@@ -580,7 +580,7 @@ run_secrets_audit() {
     fi
 
     # CLAUDE.md (must not be tracked — contains internal project context)
-    if git ls-files 2>/dev/null | grep -q "^CLAUDE.md"; then
+    if grep -q "^CLAUDE.md" < <(git ls-files 2>/dev/null); then
         print_fail "CLAUDE.md is tracked in git"
         ((++issues))
     else
@@ -591,15 +591,14 @@ run_secrets_audit() {
     local patterns=("password=\"" "token=\"" "TG_TOKEN=" "AWS_SECRET_KEY=" "AWS_SECRET_ACCESS_KEY=" "api_key=" "private_key" "Authorization: Bearer")
     local found=0
     for pat in "${patterns[@]}"; do
-        if git grep -n "$pat" HEAD 2>/dev/null |
+        if grep -q "." < <(git grep -n "$pat" HEAD 2>/dev/null |
             grep -v "^HEAD:secrets/" |
             grep -v "\.example:" |
             grep -v "^HEAD:\.github/" |
             grep -v "^HEAD:scripts/lint.sh:" |
             grep -v "\.md:" |
             grep -v "{{ " |
-            grep -v '\$' |
-            grep -q "." 2>/dev/null; then
+            grep -v '\$'); then
             ((++found))
         fi
     done

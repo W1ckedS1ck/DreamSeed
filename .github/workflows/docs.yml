@@ -126,14 +126,14 @@ jobs:
             # older publishes leaked artifact.tar into the site — never re-add it
             find "$dl/site" -name artifact.tar -delete
             # --update=none: never clobber the code map this run just built
-            cp -r --update=none "$dl/site/." _site/
+            cp -a --update=none "$dl/site/." _site/
             merged=$((merged + 1))
           done
           if [ "$merged" -eq 0 ]; then
             echo "::warning::no previous site artifact merged — this publish may replace existing files"
           fi
 
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: _site
           # Default is 1 day: the merge chain above can only union artifacts that
@@ -171,7 +171,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp repo/docs/*.md wiki/ 2>/dev/null || true
-          rm -rf wiki/adr && cp -r repo/docs/adr wiki/adr 2>/dev/null || true
+          rm -rf wiki/adr && cp -a repo/docs/adr wiki/adr 2>/dev/null || true
           rm -f wiki/private.md wiki/.DS_Store 2>/dev/null || true
 
           cd wiki

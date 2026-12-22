@@ -123,7 +123,7 @@ write_key_to_env() {
         echo "Error: failed to encrypt secrets/.env" >&2
         return 1
     fi
-    if ! head -c 16 "$encrypted" | grep -qF '$ANSIBLE_VAULT'; then
+    if ! grep -qF '$ANSIBLE_VAULT' < <(head -c 16 "$encrypted"); then
         rm -f "$tmpfile" "$encrypted"
         echo "Error: encrypted output is not a valid vault file — secrets/.env NOT touched" >&2
         return 1
@@ -172,7 +172,7 @@ for spec in \
             # Reconcile drift so spec changes reach Better Stack (was create-only).
             json=$(printf '{"period":%s,"grace":%s}' "$period" "$grace")
             resp=$(curl -s -X PATCH "$API/heartbeats/$hb_id" --config <(bu_auth) -H "Content-Type: application/json" -d "$json" || echo "")
-            if echo "$resp" | grep -q '"id"'; then
+            if grep -q '"id"' <<< "$resp"; then
                 echo -e "  ${GREEN}✓${NC} $name (updated: period ${hb_period}s→${period}s, grace ${hb_grace}s→${grace}s)"
             else
                 err=$(echo "$resp" | grep -o '"error": "[^"]*"' | head -1)
@@ -334,7 +334,7 @@ print(json.dumps({
 }))
 ' "$DOMAIN" "$feed_host")
     resp=$(curl -s -X PATCH "$API/status-pages/$SP_ID" --config <(bu_auth) -H "Content-Type: application/json" -d "$settings_json" || echo "")
-    if echo "$resp" | grep -q '"id"'; then
+    if grep -q '"id"' <<< "$resp"; then
         echo -e "  ${GREEN}✓${NC} auto incidents, 120s threshold, RSS nav, public URLs"
     else
         err=$(echo "$resp" | grep -o '"errors": *"[^"]*"' | head -1)
@@ -420,7 +420,7 @@ print(json.dumps(d))
             payload=$(make_sp_payload update "$rtype" "$rid" "$name" "$pos" "$section" "$widget" "$explanation")
             resp=$(curl -s -X PATCH "$API/status-pages/$SP_ID/resources/$existing_id" --config <(bu_auth) \
                 -H "Content-Type: application/json" -d "$payload" || echo "")
-            if echo "$resp" | grep -q '"id"'; then
+            if grep -q '"id"' <<< "$resp"; then
                 echo -e "  ${GREEN}✓${NC} $name — already on status page"
             else
                 err=$(echo "$resp" | grep -o '"errors": *"[^"]*"' | head -1)
@@ -485,7 +485,7 @@ for r in json.load(sys.stdin).get('data', []):
         payload=$(python3 -c 'import json,sys; print(json.dumps({"status_page_section_id": int(sys.argv[1]), "position": int(sys.argv[2]), "explanation": sys.argv[3]}))' "$upstream_section" "$pos" "$explanation")
         resp=$(curl -s -X PATCH "$API/status-pages/$SP_ID/resources/$record_id" --config <(bu_auth) \
             -H "Content-Type: application/json" -d "$payload" || echo "")
-        if echo "$resp" | grep -q '"id"'; then
+        if grep -q '"id"' <<< "$resp"; then
             echo -e "  ${GREEN}✓${NC} $name — Upstream providers"
         else
             err=$(echo "$resp" | grep -o '"errors": *"[^"]*"' | head -1)

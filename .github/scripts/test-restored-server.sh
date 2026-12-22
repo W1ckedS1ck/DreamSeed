@@ -113,12 +113,12 @@ WEB_EXP=$(ssh ubuntu@"$SERVER_IP" "systemctl is-active nginx_exporter 2>/dev/nul
 if [ "$WEB_EXP" = "active" ]; then pass "Web exporter running"; else warn "Web exporter: $WEB_EXP"; fi
 
 CRON=$(ssh ubuntu@"$SERVER_IP" "crontab -l 2>/dev/null" || true)
-if echo "$CRON" | grep -q "smart_backup"; then pass "Cron: hourly backup"; else fail "Cron: hourly backup missing"; fi
-if echo "$CRON" | grep -q "upload_backups_to_gdrive"; then pass "Cron: daily gdrive upload"; else warn "Cron: daily gdrive upload missing"; fi
-if echo "$CRON" | grep -q "send_report.sh daily"; then pass "Cron: daily report"; else warn "Cron: daily report missing"; fi
-if echo "$CRON" | grep -q "send_report.sh weekly"; then pass "Cron: weekly report"; else warn "Cron: weekly report missing"; fi
-if echo "$CRON" | grep -q "verify_backups"; then pass "Cron: backup verification"; else warn "Cron: backup verification missing"; fi
-if echo "$CRON" | grep -q "session-cleanup"; then warn "Cron: session cleanup (unexpected — Redis handles sessions)"; else pass "Cron: no session cleanup (Redis handles sessions)"; fi
+if grep -q "smart_backup" <<< "$CRON"; then pass "Cron: hourly backup"; else fail "Cron: hourly backup missing"; fi
+if grep -q "upload_backups_to_gdrive" <<< "$CRON"; then pass "Cron: daily gdrive upload"; else warn "Cron: daily gdrive upload missing"; fi
+if grep -q "send_report.sh daily" <<< "$CRON"; then pass "Cron: daily report"; else warn "Cron: daily report missing"; fi
+if grep -q "send_report.sh weekly" <<< "$CRON"; then pass "Cron: weekly report"; else warn "Cron: weekly report missing"; fi
+if grep -q "verify_backups" <<< "$CRON"; then pass "Cron: backup verification"; else warn "Cron: backup verification missing"; fi
+if grep -q "session-cleanup" <<< "$CRON"; then warn "Cron: session cleanup (unexpected — Redis handles sessions)"; else pass "Cron: no session cleanup (Redis handles sessions)"; fi
 
 # --- Backup ---
 SCRIPTS_DIR="/home/ubuntu/Scripts"
@@ -229,7 +229,7 @@ PROMTAIL_PHP=$(ssh ubuntu@"$SERVER_IP" "curl -sf http://127.0.0.1:9080/metrics 2
 if [ "${PROMTAIL_PHP:-0}" -gt 0 ]; then pass "Promtail: reading PHP-FPM log"; else fail "Promtail: NOT reading PHP-FPM log"; fi
 
 PHP_LOG_PERMS=$(ssh ubuntu@"$SERVER_IP" "stat -c '%a %G' /var/log/php*-fpm.log 2>/dev/null || echo 'missing'")
-if echo "$PHP_LOG_PERMS" | grep -q '640 adm'; then pass "PHP-FPM log: 640 adm"; else fail "PHP-FPM log perms: $PHP_LOG_PERMS"; fi
+if grep -q '640 adm' <<< "$PHP_LOG_PERMS"; then pass "PHP-FPM log: 640 adm"; else fail "PHP-FPM log perms: $PHP_LOG_PERMS"; fi
 
 MANAGER_CODE=$(ssh ubuntu@"$SERVER_IP" "curl -sk --resolve '$DOMAIN:443:127.0.0.1' -o /dev/null -w '%{http_code}' 'https://$DOMAIN/manager/' 2>/dev/null || echo '000'")
 if [ "$MANAGER_CODE" = "200" ]; then pass "MODX manager: HTTP 200"; else warn "MODX manager: HTTP $MANAGER_CODE"; fi

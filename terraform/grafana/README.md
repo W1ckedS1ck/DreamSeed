@@ -4,14 +4,14 @@
 | Name | Version |
 | ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.5, < 2.0 |
-| <a name="requirement_grafana"></a> [grafana](#requirement\_grafana) | ~> 4.0 |
+| <a name="requirement_grafana"></a> [grafana](#requirement\_grafana) | ~> 5.0 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_grafana"></a> [grafana](#provider\_grafana) | 4.57.0 |
-| <a name="provider_grafana.sm"></a> [grafana.sm](#provider\_grafana.sm) | 4.57.0 |
+| <a name="provider_grafana"></a> [grafana](#provider\_grafana) | 5.3.0 |
+| <a name="provider_grafana.sm"></a> [grafana.sm](#provider\_grafana.sm) | 5.3.0 |
 
 ## Modules
 
