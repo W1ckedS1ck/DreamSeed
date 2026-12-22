@@ -208,7 +208,7 @@ Key fields:
 - `severity` — `critical` / `warning` / `info`
 - `annotations.summary` — shown in Telegram (add it on the lines after the macro call)
 
-### Design rules (from CLAUDE.md)
+### Design rules
 
 - **`noDataState: Alerting`** — only for critical services with always-on metrics (MySQL, Nginx/Apache, Redis, check-services-cron). PHP-FPM, Site and VictoriaMetrics use `noDataState: OK` + `execErrState: Alerting` where applicable
 - **`noDataState: OK`** — for push/probe metrics (php-fpm, site-down, victoria, admin-login, ms2, db-tables, modx-core, ssl-expiry, backup-verify, cron-backup, vmagent)
@@ -299,6 +299,7 @@ ansible-roles/<name>/
    - `playbook-06-backup.yml` — backup/restore
    - `playbook-07-grafana.yml` — Grafana
    - `playbook-08-promtail.yml` — Promtail log shipping
+   - `playbook-09-pro.yml` — Ubuntu Pro (ESM) attachment
 
    Add a single include:
 
@@ -312,7 +313,7 @@ ansible-roles/<name>/
 
 5. **Deploy via Actions** (`--ref dev` for dev targets, `--ref main` for prod): `gh workflow run deploy.yml --ref dev -f environment=dev-hetz -f action=deploy -f web_server=nginx -f server_ip=<ip> -f skip_dns=true`
 
-### Gotchas (from CLAUDE.md)
+### Gotchas
 
 - `inject_facts_as_vars = False` — use `{{ ansible_facts['memtotal_mb'] }}`, not `{{ ansible_memtotal_mb }}`
 - `become` is NOT set at playbook level (all 9 playbooks declare `become: false`) — opt in with `become: true` per task

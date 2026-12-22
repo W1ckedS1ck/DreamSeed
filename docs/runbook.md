@@ -12,7 +12,7 @@
 - [How to connect](#how-to-connect)
 - [Alert Channels Overview](#alert-channels-overview)
 - [Layer 1: Grafana Alerts (G1–G29)](#-layer-1-grafana-alerts)
-- [Layer 2: Better Stack Alerts (B1–B13)](#-layer-2-better-stack-alerts)
+- [Layer 2: Cloud Alerts (B1–B13)](#-layer-2-cloud-alerts)
 - [Layer 3: Script Direct Alerts (S1–S2)](#-layer-3-script-direct-alerts)
 - [Layer 4: CI/CD & Infrastructure Alerts (D1)](#-layer-4-cicd-and-infrastructure-alerts)
 - [Quick Reference — What to do first](#quick-reference--what-to-do-first)
@@ -194,7 +194,7 @@ this happened during parallel diagnostics in December 2026.
 | Layer | Prefix | Source | What it monitors | Survives server death? |
 |-------|--------|--------|-----------------|----------------------|
 | 1 | G1–G29 | Grafana (on-server) | CPU, RAM, Disk, Swap, Nginx/Apache, MySQL, PHP-FPM, Site, Site slow, MODX core, MODX cache, VictoriaMetrics, Redis, Backup cron, Site check, Service check, SSL, Admin login, MiniShop2, DB tables, Backup verify, VMAgent, Cloud Upload, Fail2ban, Promtail, Node Exporter, Telegram Bot (+ 2 metric-only sections) | ❌ No |
-| 2 | B1–B13 | Better Stack (cloud) | HTTP uptime (6 monitors), Cron heartbeats (6 heartbeats), Grafana Cloud SM | ✅ Yes |
+| 2 | B1–B13 | Cloud (Better Stack + Grafana Cloud SM) | HTTP uptime (6 monitors), Cron heartbeats (6 heartbeats), Grafana Cloud SM (B8), GitHub Posture findings → Telegram | ✅ Yes |
 | 3 | S1–S2 | Scripts (on-server) | Backup failures, GDrive upload failures | ❌ No |
 
 All alerts → same Telegram topic.
@@ -803,7 +803,7 @@ curl -s http://127.0.0.1:8428/health
 ```bash
 # Check local certificate
 sudo certbot certificates 2>/dev/null || echo "No LE cert"
-ls -la /etc/letsencrypt/live/$(hostname | sed 's/dreamseed-//')/fullchain.pem 2>/dev/null
+ls -la /etc/letsencrypt/live/*/fullchain.pem 2>/dev/null   # one dir per domain
 
 # Check days remaining manually
 openssl x509 -enddate -noout -in /etc/letsencrypt/live/*/fullchain.pem 2>/dev/null
@@ -1280,7 +1280,7 @@ sudo systemctl restart telegram-bot
 
 ---
 
-## 🔴 Layer 2: Better Stack Alerts
+## 🔴 Layer 2: Cloud Alerts
 
 ---
 
@@ -1672,7 +1672,7 @@ ssh prod "sudo tail -50 /var/log/nginx/error.log"
 
 - If the page is 200 but the keyword is gone → product/template changed; republish or restore the resource
 - If 5xx → follow G5/G6
-- If only the edge sees it → Cloudflare cache: purge `/catalog/bamboo` (see "Deleting sensitive files from webroot" note in CLAUDE.md)
+- If only the edge sees it → Cloudflare cache: purge `/catalog/bamboo` (see the targeted cache purge note in this runbook)
 
 ---
 

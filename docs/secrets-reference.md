@@ -37,6 +37,7 @@ These are set as GitHub Actions **Variables**, not Secrets. They are not sensiti
 | Variable | Purpose | Used in |
 |----------|---------|---------|
 | `FARO_COLLECTOR_URL` | Grafana Faro collector URL for frontend telemetry | `deploy.yml` |
+| `FARO_COLLECTOR_URL_PROD` | Faro collector override for prod targets (`.env` name `PROD_FARO_COLLECTOR_URL`) | `deploy.yml` |
 | `FARO_APP_NAME` | Grafana Faro application name | *(not a secret/var — auto-derived from domain in `group_vars/all.yml`)* |
 | `LOKI_URL` | Loki push endpoint for log shipping (dev tenant; prod uses `LOKI_URL_PROD`) | `deploy.yml` |
 | `LOKI_USERNAME` | Loki username — numeric instance ID of the **dev** stack's Loki | `deploy.yml` |

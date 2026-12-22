@@ -127,7 +127,7 @@ contract and the lint itself, `telegram_bot.py` is network-bound).
 ### 14. Renovate Config Validator (JSON/RegEx)
 
 **Type:** dependency-update config validator.
-**Catches:** invalid `renovate.json` schema, broken custom manager regex patterns (e.g. double-slash wrapping after config migration). Run with `npx --yes --package "renovate@$RENOVATE_VERSION" -- renovate-config-validator` (version pinned in ci.yml, bumped by Renovate). See the Renovate section in CLAUDE.md for the `managerFilePatterns` caveat.
+**Catches:** invalid `renovate.json` schema, broken custom manager regex patterns (e.g. double-slash wrapping after config migration). Run with `npx --yes --package "renovate@$RENOVATE_VERSION" -- renovate-config-validator` (version pinned in ci.yml, bumped by Renovate). `managerFilePatterns` must stay single-slash (never `configMigration: true`), otherwise custom managers match nothing.
 
 ### 15. Cloudflare IP ranges
 

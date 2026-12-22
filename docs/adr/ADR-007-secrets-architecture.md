@@ -5,7 +5,7 @@
 
 ## Context
 
-One repo drives four Terraform roots, nine Ansible playbooks, ten CI workflows, and server-side scripts. Secrets must flow to each consumer without copies drifting or leaking into git, CI logs, process lists, or servers that do not need them.
+One repo drives five Terraform roots, nine Ansible playbooks, thirteen CI workflows, and server-side scripts. Secrets must flow to each consumer without copies drifting or leaking into git, CI logs, process lists, or servers that do not need them.
 
 ## Decision
 

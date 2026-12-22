@@ -229,7 +229,7 @@ Where to get: https://uptime.betterstack.com → Heartbeats → create → copy 
 
 ## Frontend Observability (Faro RUM)
 
-GitHub Variable (not a secret): `FARO_COLLECTOR_URL`. `FARO_APP_NAME` needs no setup — auto-derived from the domain in `group_vars/all.yml`.
+GitHub Variables (not secrets): `FARO_COLLECTOR_URL` and `FARO_COLLECTOR_URL_PROD` (selected for `prod*` targets; written to `.env` as `FARO_COLLECTOR_URL` / `PROD_FARO_COLLECTOR_URL`). `FARO_APP_NAME` needs no setup — auto-derived from the domain in `group_vars/all.yml`.
 
 | Variable | Value (dev) | Value (prod) |
 |----------|------------|-------------|

@@ -292,7 +292,7 @@ NODES = [
             "CF precondition aborts if Managed Free Ruleset ID empty (cloudflare/main.tf:44-49)",
             "CF rate limit is Free-plan minimum; primary defense is fail2ban modx-admin jail (cloudflare/main.tf:82)",
             "SM checks budgeted ~15k/mo within 100k free tier (sm.tf:1-6)",
-            "Grafana dashboards need glsa_* SA token — separate from vmagent glc_* metric token (CLAUDE.md)",
+            "Grafana dashboards need glsa_* SA token — separate from vmagent glc_* metric token",
         ],
         "evidence": [
             {"path": "terraform/cloudflare/main.tf", "symbol": "cloudflare_ruleset"},
@@ -341,9 +341,9 @@ NODES = [
         "tests": ["scripts/lint.sh", ".github/workflows/test-restore.yml"],
         "constraints": [
             "group_vars/all.yml uses lookup('env') with mandatory for DB_PASS/DEPLOY_DOMAIN (all.yml:6,16)",
-            "inject_facts_as_vars=False; become=False at playbook level (CLAUDE.md)",
+            "inject_facts_as_vars=False; become=False at playbook level",
             "Redis intentionally without password — bind 127.0.0.1 only (all.yml:27-29)",
-            "PHP version auto-detection cached in playbook-01 (CLAUDE.md)",
+            "PHP version auto-detection cached in playbook-01",
         ],
         "evidence": [
             {
@@ -379,9 +379,9 @@ NODES = [
         ],
         "tests": ["scripts/lint.sh", ".github/workflows/test-restore.yml"],
         "constraints": [
-            "SSL priority chain: local secrets/ssl -> certbot DNS-Cloudflare -> webroot -> self-signed (CLAUDE.md)",
+            "SSL priority chain: local secrets/ssl -> certbot DNS-Cloudflare -> webroot -> self-signed",
             "php_value[session.save_handler]=redis — PHP sessions live in Redis (php/templates/www.conf.j2:17-18)",
-            "nginx + PHP-FPM have systemd Restart=always drop-ins (CLAUDE.md)",
+            "nginx + PHP-FPM have systemd Restart=always drop-ins",
         ],
         "evidence": [
             {
@@ -455,7 +455,7 @@ NODES = [
         "entrypoints": ["ansible-roles/security/tasks/main.yml"],
         "tests": ["scripts/lint.sh"],
         "constraints": [
-            "fail2ban modx-admin jail pairs with Cloudflare /manager/ rate limit as second defense (CLAUDE.md)",
+            "fail2ban modx-admin jail pairs with Cloudflare /manager/ rate limit as second defense",
             "sshd config validated with sshd -t before reload; test tolerates missing log files (security/tasks/main.yml:19-24,111-114)",
         ],
         "evidence": [
@@ -580,7 +580,7 @@ NODES = [
             "Backup locked via flock $HOME/.locks/smart_backup.lock (smart_backup.sh:50-59)",
             "RESTORE_ALL --auto-latest forces prod cloud paths (RESTORE_ALL.sh)",
             "Cron scripts push metrics to local VictoriaMetrics :8428 and ping per-script Better Stack heartbeats on success",
-            "rclone_retry uses RCLONE_CMD_TIMEOUT env var, not RCLONE_TIMEOUT (CLAUDE.md)",
+            "rclone_retry uses RCLONE_CMD_TIMEOUT env var, not RCLONE_TIMEOUT",
         ],
         "evidence": [
             {"path": "scripts/common_functions.sh", "symbol": "send_tg"},
@@ -623,8 +623,8 @@ NODES = [
         "entrypoints": ["scripts/lint.sh", "scripts/check_env_contract.sh"],
         "tests": ["scripts/smoke_orchestration.sh", ".github/workflows/ci.yml"],
         "constraints": [
-            "lint.sh is the single source of truth for CI + local linting (CLAUDE.md)",
-            "renovate pinned exactly (RENOVATE_VERSION in ci.yml, bumped by Renovate); managerFilePatterns must stay single-slash to avoid config-migration noise (CLAUDE.md)",
+            "lint.sh is the single source of truth for CI + local linting",
+            "renovate pinned exactly (RENOVATE_VERSION in ci.yml, bumped by Renovate); managerFilePatterns must stay single-slash to avoid config-migration noise",
             "run_terraform_validate temporarily stashes vaulted terraform.tfvars (lint.sh:168-182)",
             "3 .env parsers share one contract — run scripts/check_env_contract.sh BEFORE editing lib/env.sh, scripts/common_functions.sh or scripts/env_loader.py",
         ],
@@ -755,7 +755,7 @@ NODES = [
         "constraints": [
             "remote_write requires regional prometheus-* URL (lib/preflight.sh:58-68)",
             "vmagent metric token must be glc_* CAP token, not glsa_* SA token (lib/preflight.sh:69-74)",
-            "Instance URLs hardcoded in grafana-cloud.yml differ for Terraform vs vmagent (CLAUDE.md)",
+            "Instance URLs hardcoded in grafana-cloud.yml differ for Terraform vs vmagent",
         ],
         "evidence": [
             {
@@ -829,7 +829,7 @@ NODES = [
         "constraints": [
             "rclone.conf injected into secrets/ by setup-secrets composite action in CI",
             "gdrive-crypt: fails hard if remote missing (upload_backups_to_gdrive.sh:39-43)",
-            "prune uses grep -c || true to survive empty listings (CLAUDE.md)",
+            "prune uses grep -c || true to survive empty listings",
         ],
         "evidence": [
             {"path": "scripts/upload_backups_to_gdrive.sh", "symbol": "rclone_retry"},

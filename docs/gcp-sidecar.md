@@ -79,7 +79,7 @@ configure the wrong PHP tree here.
 and `--skip-tags restore` keeps production data out. `playbook-03-db.yml` includes `restore`,
 which pulls the newest backup from
 `gdrive-crypt:DreamSeed/backups/` and therefore puts production project files and a production DB
-dump on the GCP project. That is the same design as dev-hetz (ADR-008), but it is a third account
+dump on the GCP project. That is the same design as dev-hetz (ADR-003 / ADR-015), but it is a third account
 with access to that data; decide explicitly before running it.
 
 ## What was verified (2026-12-02)

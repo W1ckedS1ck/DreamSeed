@@ -98,7 +98,7 @@ gh workflow run deploy.yml --ref dev -f environment=dev-hetz -f action=destroy -
 
 | Layer | Probes / regions | Frequency | Checks | Coverage |
 |-------|------------------|-----------|--------|----------|
-| **Grafana Cloud Synthetic Monitoring** | 5 probes — NorthCalifornia, Ohio, Montreal, **London, Singapore** | every **10 min** | HTTP main, MultiHTTP user-flow, Grafana, SSL | 3 continents (NA · EU · Asia) |
+| **Grafana Cloud Synthetic Monitoring** | 5 probes — NorthCalifornia, Ohio, Montreal, **London, Singapore** | HTTP **10 min** · MultiHTTP/Grafana **30 min** · SSL **60 min** | HTTP main, MultiHTTP user-flow, Grafana, SSL | 3 continents (NA · EU · Asia) |
 | **Better Stack** (external) | 4 regions — EU · US · Asia · Australia | every 3 min (admin 5 min) | Main site (+keyword), admin `/manager/`, Grafana, bot `/bot-health`, product `/catalog/bamboo`, registration | 4 continents |
 | **Grafana on-server** (local) | 127.0.0.1 | 15s scrape / 1m site check | 28 alert rules → Telegram | survives only if server lives |
 | **Better Stack heartbeats** | 6 server cron + 1 posture (GitHub Actions) | 5m – 7d | backup, upload, reports, verify, check-services, posture | dead-man switch |
@@ -200,7 +200,7 @@ DreamSeed/
 │   ├── actions/            # 9 composite actions: setup-* (terraform/ansible/
 │   │   │                   # secrets/env), install-pinned-binary, chatops,
 │   │   │                   # mask-secrets, scrub-log, capture-screenshot
-│   ├── scripts/            # test-restored-server.sh — post-restore verification suite
+│   ├── scripts/            # test-restored-server.sh (post-restore suite), db_content_hash.sh
 │   ├── ISSUE_TEMPLATE/     # bug / feature / docs issue forms
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   └── workflows/          # 13 workflows (see CI/CD section)
@@ -269,7 +269,7 @@ Grafana dashboards, datasources, **and 28 alert rules** deployed automatically �
 - **Promtail** (`:9080`) — log agent, ships nginx + php-fpm + syslog to Loki (Grafana Cloud)
 - **Faro RUM** — real user monitoring: Core Web Vitals (LCP/CLS/INP), JS errors, sessions by browser/country. Injected via nginx `sub_filter`, proxied through same domain to avoid adblockers
 - **Grafana Cloud dashboards** — 5 community dashboards provisioned via Terraform (Node Exporter 1860, MySQL 7362, Redis 763, Nginx 17452, VictoriaMetrics 10229)
-- **Synthetic Monitoring** — 🌍 **multi-region, every 10 min**: HTTP main from **5 global probes** (US, Canada, Europe, Asia), SSL from 3 probes, plus MultiHTTP user-flow and Grafana endpoint
+- **Synthetic Monitoring** — 🌍 **multi-region**: HTTP main every 10 min from **5 global probes** (US, Canada, Europe, Asia), MultiHTTP user-flow and Grafana endpoint every 30 min, SSL hourly from 3 probes
 
 **External (Better Stack cloud-hosted):**
 

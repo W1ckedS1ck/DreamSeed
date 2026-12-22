@@ -17,8 +17,9 @@ and encrypted off-site retention. The dump does not record binlog coordinates
 full DR drill every week against an ephemeral server and restores both the local
 and cloud paths (ADR-006), proving RTO < 5 min with RPO <= 1 h.
 
-Dev is disposable by design: it pulls production data on restore and does not
-have an independent backup pipeline (ADR-003). Its database is not a source of
+Dev is disposable by design: it pulls production data on restore and its own
+cloud archives are never consumed for recovery (ADR-003; the pipeline itself
+mirrors prod per ADR-015). Its database is not a source of
 truth, and any PITR data would contain production-derived content plus test
 orders/sessions.
 
