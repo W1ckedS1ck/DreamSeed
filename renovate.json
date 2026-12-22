@@ -62,8 +62,8 @@
         "/^\\.github/workflows/ci\\.yml$/"
       ],
       "matchStrings": ["BATS_VERSION: \"(?<currentValue>[^\"]+)\""],
-      "depNameTemplate": "bats",
-      "datasourceTemplate": "npm"
+      "depNameTemplate": "bats-core/bats-core",
+      "datasourceTemplate": "github-releases"
     },
     {
       "customType": "regex",
