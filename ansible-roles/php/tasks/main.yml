@@ -146,6 +146,8 @@
   become: true
   ansible.builtin.lineinfile:
     path: /etc/fstab
+    # Without regexp a size change appends a second line for the same mount.
+    regexp: "^tmpfs {{ web_root }}/core/cache "
     line: "tmpfs {{ web_root }}/core/cache tmpfs size={{ modx_cache_tmpfs_size }},mode=0755,uid=33,gid=33,nofail 0 0"
     state: present
 

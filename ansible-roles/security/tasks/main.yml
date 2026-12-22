@@ -304,13 +304,25 @@
 # --- Unattended Upgrades ---
 # Package installed in packages_common (playbook-01)
 
+- name: Remove legacy unattended-upgrades override (superseded by 51-)
+  become: true
+  ansible.builtin.file:
+    path: /etc/apt/apt.conf.d/50-dreamseed-unattended
+    state: absent
+
 - name: Configure automatic security updates
   become: true
   ansible.builtin.copy:
-    dest: /etc/apt/apt.conf.d/50-dreamseed-unattended
+    # 51- sorts AFTER the stock 50unattended-upgrades. APT appends list values
+    # across files, so the stock release-pocket origin must be cleared
+    # explicitly (#clear) or it re-enables non-security upgrades.
+    dest: /etc/apt/apt.conf.d/51-dreamseed-unattended
     content: |
+      #clear Unattended-Upgrade::Allowed-Origins;
       Unattended-Upgrade::Allowed-Origins {
         "${distro_id}:${distro_codename}-security";
+        "${distro_id}ESMApps:${distro_codename}-apps-security";
+        "${distro_id}ESM:${distro_codename}-infra-security";
       };
       Unattended-Upgrade::AutoFixInterruptedDpkg "true";
       Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";

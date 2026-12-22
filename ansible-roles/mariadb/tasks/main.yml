@@ -20,6 +20,7 @@
   ansible.builtin.file:
     path: /etc/mysql/conf.d/99-optimizations.cnf
     state: absent
+  notify: Restart MariaDB
 
 - name: Create MySQL log directory
   become: true

@@ -171,6 +171,22 @@
     - not ssl_has_cert
     - ssl_cf_dns_enabled | default(true) | bool
 
+- name: Fail on prod when www is not covered and certbot did not succeed
+  # A stale cert without the www SAN + a failed certbot = silent 526 for www.
+  ansible.builtin.fail:
+    msg: >-
+      Certificate for {{ domain }} does not cover {{ www_domain }} on prod and
+      certbot did not succeed (rc={{ ssl_certbot_result.rc | default('not run') }}).
+      Cloudflare Full(strict) would return 526 for www. Fix DNS-01 credentials
+      or restore a certificate backup that includes the www SAN.
+  when:
+    - deploy_env is match('^prod')
+    - ssl_has_cert
+    - ssl_needs_www | bool
+    - www_redirect_enabled | bool
+    - ssl_cf_dns_enabled | default(true) | bool
+    - (ssl_certbot_result is not defined) or ((ssl_certbot_result.rc | default(1)) != 0)
+
 - name: SSL status
   ansible.builtin.debug:
     msg: |

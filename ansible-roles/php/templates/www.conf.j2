@@ -33,6 +33,6 @@ php_value[session.save_path] = "tcp://127.0.0.1:6379{% if redis_password | lengt
 php_value[session.gc_maxlifetime] = 86400
 php_value[session.gc_probability] = 0
 php_value[session.gc_divisor] = 1000
-php_admin_value[catch_workers_output] = yes
+catch_workers_output = yes
 php_admin_value[error_reporting] = E_ALL & ~E_DEPRECATED & ~E_STRICT
 php_admin_value[display_errors] = Off

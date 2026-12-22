@@ -11,7 +11,8 @@
   no_log: true
   ansible.builtin.copy:
     dest: /etc/nginx/.grafana_htpasswd
-    content: "{{ grafana_htpasswd_user }}:{{ grafana_htpasswd }}\n"
+    # Accept a bare bcrypt hash or a full "user:hash" line (both documented).
+    content: "{{ grafana_htpasswd if ':' in grafana_htpasswd else grafana_htpasswd_user ~ ':' ~ grafana_htpasswd }}\n"
     owner: root
     group: www-data
     mode: "0640"
