@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
+# Stable collation: `sort -r` and `[ a \> b ]` must pick the newest backup by
+# name regardless of the server's locale.
+export LC_COLLATE=C
+
 # Ensure HOME is set for temp directories
 export HOME="${HOME:?ERROR: HOME environment variable not set}"
 
@@ -102,6 +106,7 @@ START_TIME=$(date +%s)
 SERVICES_STOPPED=0
 RESTORE_TEMP_DIRS=()
 CLEANED=0
+PROJECT_MOVED=0
 
 cleanup_trap() {
     # Idempotent: a second signal during cleanup must not re-run it.
@@ -116,6 +121,18 @@ cleanup_trap() {
     for _d in "${RESTORE_TEMP_DIRS[@]:-}"; do
         rm -rf "$_d" 2>/dev/null || true
     done
+    # Interrupted mid-project-restore: the live webroot is the partial extract,
+    # the previous one is in .bak.$$. Put the previous one back.
+    if [ "${PROJECT_MOVED:-0}" -eq 1 ] && [ -d "${PROJECT_DIR}.bak.$$" ]; then
+        echo "Interrupted: restoring the previous webroot from ${PROJECT_DIR}.bak.$$" >&2
+        sudo rm -rf "$PROJECT_DIR" 2>/dev/null || true
+        if sudo mv "${PROJECT_DIR}.bak.$$" "$PROJECT_DIR" 2>/dev/null; then
+            PROJECT_MOVED=0
+            declare -F mount_cache_tmpfs >/dev/null && mount_cache_tmpfs 2>/dev/null || true
+        else
+            echo "MANUAL RECOVERY: sudo mv '${PROJECT_DIR}.bak.$$' '$PROJECT_DIR'" >&2
+        fi
+    fi
     # PRE_RESTORE_BACKUP_DIR is handled separately (not via RESTORE_TEMP_DIRS):
     # it holds the only recovery snapshot, so it must survive any exit path
     # (error, interrupt, or "manual intervention required") except a fully
@@ -142,6 +159,7 @@ trap cleanup_trap EXIT
 # INT/TERM must exit; the EXIT trap runs cleanup once (130/143 = 128+signal).
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 # ==== Message helpers (moved to restore_helpers.sh) ====
 # Sourced here, at the same point in the flow as the original definitions,
@@ -658,7 +676,13 @@ if [ -n "$SELECTED_PROJECT" ]; then
     # Backup current project (unmount cache tmpfs first — see helper above)
     if [ -d "$PROJECT_DIR" ]; then
         umount_cache_tmpfs "$PROJECT_DIR"
+        # A stale .bak.<recycled pid> would make mv nest the webroot inside it.
+        [ -e "${PROJECT_DIR}.bak.$$" ] && {
+            echo "ERROR: stale snapshot ${PROJECT_DIR}.bak.$$ exists — remove it first" >&2
+            exit 1
+        }
         sudo mv "$PROJECT_DIR" "${PROJECT_DIR}.bak.$$"
+        PROJECT_MOVED=1
     fi
     sudo mkdir -p "$PROJECT_DIR"
 
@@ -680,6 +704,7 @@ if [ -n "$SELECTED_PROJECT" ]; then
         else
             umount_cache_tmpfs "${PROJECT_DIR}.bak.$$"
             sudo rm -rf "${PROJECT_DIR}.bak.$$" 2>/dev/null || true
+            PROJECT_MOVED=0
             sudo mkdir -p "$PROJECT_DIR/core/xpdo/cache"
             sudo chown -R www-data:www-data "$PROJECT_DIR"
             sudo chmod g+s "$PROJECT_DIR"
