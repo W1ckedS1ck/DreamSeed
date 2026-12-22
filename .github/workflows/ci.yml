@@ -419,3 +419,68 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Run zizmor
         run: bash scripts/lint.sh --ci --zizmor
+
+  summary:
+    name: CI Summary
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Display-only aggregator: always runs, never gates on its own result.
+    if: always()
+    needs:
+      - shellcheck
+      - ansible-lint
+      - terraform-checks
+      - checkov
+      - trivy
+      - gitleaks
+      - actionlint
+      - yamllint
+      - pre-commit
+      - env-contract
+      - deploy-check
+      - zizmor
+    permissions:
+      contents: read
+    steps:
+      - name: Write run summary
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - "$RUN_URL" "$REF_NAME" "$SHA" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, sys
+
+          url, ref, sha = sys.argv[1:4]
+          needs = json.loads(os.environ["RESULTS"])
+          names = {
+              "shellcheck": "ShellCheck",
+              "ansible-lint": "Ansible Lint",
+              "terraform-checks": "Terraform Lint + Validate",
+              "checkov": "IaC Compliance (Checkov)",
+              "trivy": "Terraform Security",
+              "gitleaks": "Secret Scan",
+              "actionlint": "GitHub Actions Lint",
+              "yamllint": "YAML Lint",
+              "pre-commit": "Pre-commit",
+              "env-contract": ".env Parser Contract",
+              "deploy-check": "Deploy Check",
+              "zizmor": "GitHub Actions Security",
+          }
+          icon = {"success": "✅", "failure": "❌", "cancelled": "🚫", "skipped": "⏭️"}
+          rows = sorted(
+              (names.get(job, job), info.get("result", "unknown"))
+              for job, info in needs.items()
+          )
+          failed = [name for name, result in rows if result == "failure"]
+
+          print("## ⚡ CI Summary\n")
+          print(f"`{ref}` · `{sha[:7]}` · [workflow run]({url})\n")
+          print("| Job | Result |")
+          print("|---|---|")
+          for name, result in rows:
+              print(f"| {icon.get(result, '❔')} {name} | {result} |")
+          print()
+          print("❌ **CI failed**" if failed else "✅ **All checks passed**")
+          PY

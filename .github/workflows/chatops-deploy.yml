@@ -191,3 +191,27 @@ jobs:
           gh issue comment "$ISSUE" \
             --repo "$REPO" \
             --body "Destroy **$TARGET** triggered by @$USER"
+
+      - name: Write job summary
+        if: always()
+        env:
+          COMMAND: ${{ steps.parse.outputs.command }}
+          TARGET: ${{ steps.parse.outputs.target }}
+          WEB_SERVER: ${{ steps.parse.outputs.web_server }}
+          ALLOWED: ${{ steps.check.outputs.allowed }}
+          PERMISSION: ${{ steps.check.outputs.permission }}
+          AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_URL: ${{ github.event.comment.html_url }}
+        run: |
+          {
+            echo "## 🤖 ChatOps"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Command | \`${COMMAND:-none}\` |"
+            [ -n "${TARGET:-}" ] && echo "| Target | ${TARGET} |"
+            [ -n "${WEB_SERVER:-}" ] && echo "| Web server | ${WEB_SERVER} |"
+            echo "| Author | @${AUTHOR} (${PERMISSION:-none}) |"
+            echo "| Allowed | ${ALLOWED:-false} |"
+            echo "| Comment | [link](${COMMENT_URL}) |"
+          } >> "$GITHUB_STEP_SUMMARY"
