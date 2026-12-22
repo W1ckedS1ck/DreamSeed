@@ -85,8 +85,13 @@ terraform_destroy() {
     }
     terraform_select_workspace >>"$DEPLOY_TF_LOG" 2>&1 || step_fail "Failed to select Terraform workspace: $TF_WORKSPACE"
 
-    # Clean up Cloudflare DNS record regardless of state
-    delete_cloudflare_dns "$DEPLOY_DOMAIN"
+    # Clean up Cloudflare DNS records regardless of state: deploys create apex
+    # + www (apex domains) and ssh.<domain> (non-prod). Errors never block a destroy.
+    delete_cloudflare_dns "$DEPLOY_DOMAIN" || true
+    if [[ "${DEPLOY_DOMAIN//[^.]/}" == "." ]]; then
+        delete_cloudflare_dns "www.$DEPLOY_DOMAIN" || true
+    fi
+    [[ "$TARGET" =~ ^prod ]] || delete_cloudflare_dns "ssh.$DEPLOY_DOMAIN" || true
 
     _tf show -no-color 2>/dev/null | grep -q "No state" && {
         echo "  No resources to destroy"

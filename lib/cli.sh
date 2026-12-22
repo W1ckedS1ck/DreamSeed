@@ -50,6 +50,12 @@ parse_args() {
         shopt -s nullglob
         local logs=("$LOG_DIR/${prefix}_"*.log)
         shopt -u nullglob
+        # deploy.sh truncates a fresh log before parsing args: never tail it.
+        local current="$LOG" f
+        [[ "$prefix" == "terraform" ]] && current="$DEPLOY_TF_LOG"
+        local old_logs=()
+        for f in "${logs[@]}"; do [[ "$f" == "$current" ]] || old_logs+=("$f"); done
+        logs=("${old_logs[@]}")
         [[ ${#logs[@]} -eq 0 ]] && {
             echo "No ${prefix} logs found"
             exit 1

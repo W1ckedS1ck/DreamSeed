@@ -103,7 +103,9 @@ write_key_to_env() {
     }
 
     # Portable replacement for GNU-only grep -P (BSD grep broke key replacement).
-    awk -v k="$var_name" 'index($0, k "=") != 1' "$tmpfile" >"$tmpfile.new"
+    # umask 077: the copy holds every secret and must never be world-readable,
+    # not even for the instant before chmod.
+    (umask 077 && awk -v k="$var_name" 'index($0, k "=") != 1' "$tmpfile" >"$tmpfile.new")
     chmod 600 "$tmpfile.new"
     _SETUP_TMPFILES+=("$tmpfile.new")
     mv "$tmpfile.new" "$tmpfile"
@@ -270,8 +272,12 @@ print(json.dumps(payload))
 " "$url" "$name" "$keyword" "$freq" "$mtype")
 
     if [[ -n "$mid" ]]; then
-        curl -s -X PATCH "$API/monitors/$mid" --config <(bu_auth) -H "Content-Type: application/json" -d "$json" >/dev/null
-        echo -e "  ${GREEN}✓${NC} $name ($url) — already exists"
+        resp=$(curl -s -X PATCH "$API/monitors/$mid" --config <(bu_auth) -H "Content-Type: application/json" -d "$json" || echo "")
+        if grep -q '"id"' <<<"$resp"; then
+            echo -e "  ${GREEN}✓${NC} $name ($url) — already exists (updated)"
+        else
+            echo -e "  ${RED}✗${NC} $name — update failed" >&2
+        fi
     else
         resp=$(curl -s -X POST "$API/monitors" --config <(bu_auth) -H "Content-Type: application/json" -d "$json" || echo "")
         id=$(echo "$resp" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)

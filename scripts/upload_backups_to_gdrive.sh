@@ -47,7 +47,8 @@ TILES_DIR="$LOCAL_BACKUP_DIR/tiles"
 RCLONE_REMOTE="${RCLONE_REMOTE:-gdrive-crypt}"
 
 # Fail if crypt remote is not configured — plaintext fallback is a security risk
-if ! rclone listremotes 2>/dev/null | grep -qF "${RCLONE_REMOTE}:"; then
+_remotes=$(rclone listremotes 2>/dev/null || true)
+if ! grep -qF "${RCLONE_REMOTE}:" <<<"$_remotes"; then
     echo "ERROR: $RCLONE_REMOTE remote not found — backup encryption disabled"
     echo "ERROR: Set RCLONE_CRYPT_PASSWORD and redeploy to create crypt remote"
     exit 1

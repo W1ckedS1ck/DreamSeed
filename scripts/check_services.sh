@@ -77,7 +77,8 @@ _local_svcs=("php${PHP_VER}-fpm" "mariadb" "redis-server")
 if [[ -n "$WEB_SVC" ]]; then
     _local_svcs=("$WEB_SVC" "${_local_svcs[@]}")
 fi
-_mon_svcs=("node_exporter" "mysqld_exporter" "nginx_exporter" "redis_exporter" "victoria-metrics")
+_mon_svcs=("node_exporter" "mysqld_exporter" "redis_exporter" "victoria-metrics")
+[[ "$WEB_SVC" == "nginx" ]] && _mon_svcs+=("nginx_exporter")
 for s in "${_local_svcs[@]}"; do
     st=$(systemctl is-active "$s" 2>/dev/null || echo "inactive")
     if [[ "$st" == "active" ]]; then

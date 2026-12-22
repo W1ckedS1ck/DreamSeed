@@ -248,7 +248,9 @@ send_tg() {
 ping_heartbeat() {
     local key="${1:-}"
     [[ -z "$key" ]] && return 0
-    if curl -fsS -m 10 --retry 3 -o /dev/null "https://uptime.betterstack.com/api/v1/heartbeat/$key"; then
+    # URL via --config: a key in argv is visible in ps aux.
+    if curl -fsS -m 10 --retry 3 -o /dev/null \
+        --config <(printf 'url = "https://uptime.betterstack.com/api/v1/heartbeat/%s"\n' "$key"); then
         return 0
     else
         # Prefix only: the full key would let log readers fake heartbeats and
@@ -301,8 +303,15 @@ prune_cloud_backups() {
     local subdir="$1" max="$2"
     local prefix="${subdir}${ENV_SUFFIX}/"
     local all
-    cloud_listing || return 1
-    all=$(awk -v p="$prefix" 'index($0,p)==1{print substr($0,length(p)+1)}' "$CLOUD_LISTING_FILE" | sort -r)
+    if [[ "$subdir" == "tiles" ]]; then
+        # Tiles archives are named by tree hash, so name sort is meaningless:
+        # rank by mtime or the newest map snapshot can be pruned first.
+        all=$(rclone_retry lsf "$RCLONE_REMOTE:$REMOTE_BASE/$prefix" --files-only \
+            --format tp --separator $'\t' | sort -r | cut -f2) || return 1
+    else
+        cloud_listing || return 1
+        all=$(awk -v p="$prefix" 'index($0,p)==1{print substr($0,length(p)+1)}' "$CLOUD_LISTING_FILE" | sort -r)
+    fi
     local count
     count=$(printf '%s\n' "$all" | grep -c '[^[:space:]]' || true)
     if [ "$count" -gt "$max" ]; then

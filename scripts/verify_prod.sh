@@ -56,6 +56,12 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# --since is embedded in a remote shell command: reject quotes/metacharacters.
+if [[ ! "$SINCE" =~ ^[A-Za-z0-9\ :.+-]+$ ]]; then
+    echo "invalid --since value: $SINCE" >&2
+    exit 2
+fi
+
 # Domain: a flag/env wins. ansible/group_vars/all.yml is a Jinja template
 # ({{ lookup('env','DEPLOY_DOMAIN') }}), so the apex is a constant here — prod is
 # dreamseed.online (lib/cli.sh maps the prod target to it), dev targets differ.
@@ -293,7 +299,7 @@ www_edits() {
     local html
     html="$(curl -sk -m 20 "https://$DOMAIN/" 2>/dev/null)"
 
-    local php_files="" js_css=""
+    local -a php_files=() js_assets=() js_abs=()
     while IFS='|' read -r size owner mode path; do
         [ -n "$path" ] || continue
         printf '  %s·%s %-58s %8sB %s %s\n' "$D" "$N" "${path#"$WEB_ROOT"/}" "$size" "$owner" "$mode"
@@ -307,9 +313,13 @@ www_edits() {
         if [ $((8#$mode & 8#002)) -ne 0 ]; then
             world_w=$((world_w + 1))
         fi
+        # Arrays keep names byte-exact (spaces, $(), quotes) for the remote calls.
         case "$path" in
-            *.php) php_files="$php_files $path" ;;
-            *.js | *.css) js_css="$js_css ${path#"$WEB_ROOT"/}" ;;
+            *.php) php_files+=("$path") ;;
+            *.js | *.css)
+                js_assets+=("${path#"$WEB_ROOT"/}")
+                js_abs+=("$path")
+                ;;
         esac
     done <<<"$listing"
 
@@ -321,23 +331,26 @@ www_edits() {
     [ "$world_w" -eq 0 ] && ok "no world-writable files" || fail "$world_w world-writable file(s)"
 
     # PHP syntax before traffic finds it.
-    if [ -n "$php_files" ]; then
+    if [ "${#php_files[@]}" -gt 0 ]; then
         local lint_out
-        lint_out="$(ssh_prod "for f in $php_files; do sudo -u www-data php -l \"\$f\" 2>&1; done" </dev/null)"
+        # NUL-delimited over stdin: names are data, never shell code. The remote
+        # user has passwordless sudo, so an injected name would mean root.
+        lint_out="$(printf '%s\0' "${php_files[@]}" |
+            ssh_prod 'while IFS= read -r -d "" f; do sudo -u www-data php -l "$f" 2>&1 || true; done')"
         if grep -q "Parse error" <<<"$lint_out"; then
             fail "php -l found a syntax error: $(echo "$lint_out" | grep -m1 -i 'error')"
         else
-            ok "php -l: no errors ($(echo "$php_files" | wc -w | tr -d ' ') file(s))"
+            ok "php -l: no errors (${#php_files[@]} file(s))"
         fi
     fi
 
     # Static assets: `?v=` must be bumped and the edge must serve exactly these bytes.
     # Both are the same class of bug — the file is new, the visitor gets the old one.
     local asset base served disk disk_sums=""
-    if [ -n "$js_css" ]; then
-        disk_sums="$(ssh_prod "sudo md5sum $(echo $js_css | sed "s#^#$WEB_ROOT/#g") 2>/dev/null" </dev/null)"
+    if [ "${#js_abs[@]}" -gt 0 ]; then
+        disk_sums="$(printf '%s\0' "${js_abs[@]}" | ssh_prod 'xargs -0 sudo md5sum 2>/dev/null')"
     fi
-    for asset in $js_css; do
+    for asset in "${js_assets[@]}"; do
         base="$(basename "$asset")"
         # Static assets are immutable for 30 days at the edge: without a version the
         # old copy lives on in every browser that already has it.

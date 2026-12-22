@@ -195,14 +195,23 @@ update_cloudflare_dns() {
 
     local existing
     existing=$(_cfcurl --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
-        "$base?type=$type&name=$domain" 2>/dev/null || true)
-
-    # Single jq pass: parse existing records → count, id, old_ip
-    IFS='|' read -r count record_id old_ip < <(echo "$existing" | jq -r '.result | length as $c | "\($c)|\(. [0].id // "")|\(. [0].content // "")"' 2>/dev/null) || {
-        count=0
-        record_id=
-        old_ip=
+        "$base?type=$type&name=$domain") || {
+        # A network/API error must NOT look like "no record": that used to
+        # create a duplicate A record which later runs never reconciled.
+        log "Cloudflare DNS: API request failed for $domain"
+        echo "  ✗ Cloudflare DNS: API request failed (network/permissions)" >&2
+        return 1
     }
+
+    local count old_ips
+    local -a record_ids=()
+    count=$(jq -r '.result | length' <<<"$existing" 2>/dev/null) || {
+        log "Cloudflare DNS: invalid API response for $domain"
+        echo "  ✗ Cloudflare DNS: invalid API response" >&2
+        return 1
+    }
+    mapfile -t record_ids < <(jq -r '.result[].id' <<<"$existing")
+    old_ips=$(jq -r '[.result[].content] | unique | join(",")' <<<"$existing")
 
     local ttl="${CLOUDFLARE_DNS_TTL:-120}"
     local dns_body
@@ -217,22 +226,28 @@ update_cloudflare_dns() {
     }
 
     if [[ "$count" -gt 0 ]]; then
-        [[ "$old_ip" == "$ip" ]] && {
+        [[ "$old_ips" == "$ip" ]] && {
             log "Cloudflare DNS: $domain → $ip (unchanged)"
             return 0
         }
-        if _cfcurl --retry 1 --retry-delay 3 -X PUT "$base/$record_id" \
-            --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
-            -H "Content-Type: application/json" \
-            -d "$dns_body" | jq -e '.success' >/dev/null 2>&1; then
-            log "Cloudflare DNS: $domain $old_ip → $ip"
-            echo "  ✓ Cloudflare DNS: $domain → $ip"
-            return 0
-        else
-            log "Cloudflare DNS: UPDATE FAILED for $domain"
-            echo "  ✗ Cloudflare DNS: update failed (check token/permissions)"
-            return 1
-        fi
+        [[ "$count" -gt 1 ]] && {
+            log "Cloudflare DNS: $count A records for $domain — reconciling all to $ip"
+            echo "  ⚠ Cloudflare DNS: $count A records for $domain — updating all to $ip"
+        }
+        local id
+        for id in "${record_ids[@]}"; do
+            if ! _cfcurl --retry 1 --retry-delay 3 -X PUT "$base/$id" \
+                --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
+                -H "Content-Type: application/json" \
+                -d "$dns_body" | jq -e '.success' >/dev/null 2>&1; then
+                log "Cloudflare DNS: UPDATE FAILED for $domain (record $id)"
+                echo "  ✗ Cloudflare DNS: update failed (check token/permissions)" >&2
+                return 1
+            fi
+        done
+        log "Cloudflare DNS: $domain $old_ips → $ip"
+        echo "  ✓ Cloudflare DNS: $domain → $ip"
+        return 0
     else
         if _cfcurl --retry 1 --retry-delay 3 -X POST "$base" \
             --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
@@ -263,25 +278,34 @@ delete_cloudflare_dns() {
 
     local existing
     existing=$(_cfcurl --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
-        "$base?type=A&name=$domain" 2>/dev/null || true)
+        "$base?type=A&name=$domain") || {
+        log "Cloudflare DNS cleanup: API request failed for $domain"
+        echo "  ⚠ Cloudflare DNS: cleanup request failed" >&2
+        return 1
+    }
 
-    local record_id
-    record_id=$(echo "$existing" | jq -r '.result[0].id // ""' 2>/dev/null) || record_id=""
+    local -a record_ids=()
+    mapfile -t record_ids < <(jq -r '.result[].id' <<<"$existing" 2>/dev/null)
 
-    [[ -z "$record_id" ]] && {
+    [[ ${#record_ids[@]} -eq 0 ]] && {
         log "Cloudflare DNS cleanup: no A record found for $domain"
         echo "  — Cloudflare DNS: no A record found"
         return 0
     }
 
-    if _cfcurl --retry 1 --retry-delay 3 -X DELETE "$base/$record_id" \
-        --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
-        -H "Content-Type: application/json" | jq -e '.success' >/dev/null 2>&1; then
-        log "Cloudflare DNS: deleted A record for $domain"
+    local id ok=1
+    for id in "${record_ids[@]}"; do
+        _cfcurl --retry 1 --retry-delay 3 -X DELETE "$base/$id" \
+            --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
+            -H "Content-Type: application/json" | jq -e '.success' >/dev/null 2>&1 || ok=0
+    done
+    if [[ "$ok" -eq 1 ]]; then
+        log "Cloudflare DNS: deleted ${#record_ids[@]} A record(s) for $domain"
         echo "  ✓ Cloudflare DNS: deleted $domain"
     else
         log "Cloudflare DNS: DELETE FAILED for $domain"
         echo "  ✗ Cloudflare DNS: delete failed (check token/permissions)"
+        return 1
     fi
 }
 
@@ -298,13 +322,21 @@ update_cloudflare_dns_direct() {
     local ttl="${CLOUDFLARE_DNS_TTL:-120}"
 
     local existing
-    existing=$(_cfcurl --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") "$base?type=A&name=$subdomain" 2>/dev/null || true)
-
-    IFS='|' read -r count record_id old_ip < <(echo "$existing" | jq -r '.result | length as $c | "\($c)|\(. [0].id // "")|\(. [0].content // "")"' 2>/dev/null) || {
-        count=0
-        record_id=
-        old_ip=
+    existing=$(_cfcurl --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") "$base?type=A&name=$subdomain") || {
+        log "Cloudflare direct DNS: API request failed for $subdomain"
+        echo "  ⚠ SSH DNS: request failed" >&2
+        return 1
     }
+
+    local count old_ip
+    local -a record_ids=()
+    count=$(jq -r '.result | length' <<<"$existing" 2>/dev/null) || {
+        log "Cloudflare direct DNS: invalid API response for $subdomain"
+        echo "  ⚠ SSH DNS: invalid API response" >&2
+        return 1
+    }
+    mapfile -t record_ids < <(jq -r '.result[].id' <<<"$existing")
+    old_ip=$(jq -r '.result[0].content // ""' <<<"$existing")
 
     local dns_body
     # Build JSON via jq (not printf) — escapes special chars in subdomain/ip and
@@ -322,7 +354,7 @@ update_cloudflare_dns_direct() {
             log "Cloudflare direct DNS: $subdomain → $ip (unchanged)"
             return 0
         }
-        if _cfcurl --retry 1 --retry-delay 3 -X PUT "$base/$record_id" \
+        if _cfcurl --retry 1 --retry-delay 3 -X PUT "$base/${record_ids[0]}" \
             --config <(_bearer_auth "$CLOUDFLARE_API_TOKEN") \
             -H "Content-Type: application/json" \
             -d "$dns_body" >/dev/null 2>&1; then
