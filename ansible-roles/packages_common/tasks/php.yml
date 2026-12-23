@@ -1,31 +1,28 @@
 ---
+- name: Normalize requested PHP version to major.minor
+  # apt package names are php8.3, never php8.3.37.
+  ansible.builtin.set_fact:
+    php_version: "{{ php_version.split('.')[:2] | join('.') }}"
+
 - name: Check if requested PHP version is available
-  ansible.builtin.shell: apt-cache show "php{{ php_version }}" >/dev/null 2>&1 && echo ok || echo missing
-  args:
-    executable: /bin/bash
+  ansible.builtin.command: apt-cache show "php{{ php_version }}"
   register: php_avail
   changed_when: false
   failed_when: false
 
-- name: Fallback to highest available PHP version
-  ansible.builtin.shell: |
-    set -o pipefail
-    apt-cache search '^php[0-9]\.[0-9]$' | grep -oP 'php\K[0-9]\.[0-9]' | sort -V | tail -1
-  args:
-    executable: /bin/bash
-  register: php_fallback
-  changed_when: false
-  when: php_avail.stdout == "missing"
+# No silent fallback: on an OS without the requested branch this used to
+# install the HIGHEST available PHP (e.g. 8.5) while MODX 2.x is locked to 8.3.
+- name: Fail when the requested PHP version is unavailable
+  ansible.builtin.fail:
+    msg: >-
+      php{{ php_version }} is not available from apt. MODX 2.x is locked to
+      PHP 8.3; set PHP_VERSION explicitly only for an intentional override.
+  when: php_avail.rc != 0
 
 - name: Cache effective php_version (persists to fact cache — consumed by playbook-02/03)
   ansible.builtin.set_fact:
-    php_version: "{{ php_fallback.stdout | default(php_version, true) }}"
+    php_version: "{{ php_version }}"
     cacheable: true
-
-- name: Fail if no PHP version found
-  ansible.builtin.fail:
-    msg: "Could not auto-detect PHP version (apt-cache search returned nothing). Check apt sources."
-  when: php_avail.stdout == "missing" and php_fallback.stdout | length == 0
 
 - name: Install PHP packages
   become: true

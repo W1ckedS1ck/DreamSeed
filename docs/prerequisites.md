@@ -10,7 +10,7 @@ These are checked by `deploy.sh` on every run:
 
 | Tool | Required for | Install |
 |------|-------------|---------|
-| `terraform` (or `tofu`) | Provision cloud servers (AWS EC2 / Hetzner) — `deploy.sh` falls back to OpenTofu if `terraform` is absent | <https://developer.hashicorp.com/terraform/install> |
+| `terraform` (or `tofu`) | Provision cloud servers (AWS EC2 / Hetzner) — `deploy.sh` uses `terraform` when installed and falls back to OpenTofu | <https://developer.hashicorp.com/terraform/install> |
 | `ansible-playbook` | Configure server (all 9 playbooks) | `uv pip install --require-hashes -r ansible/requirements-deploy.txt && ansible-galaxy collection install -r ansible/requirements.yml` |
 | `ssh` | Connect to server | system package |
 | `ssh-keygen` | Clear known_hosts after server rebuild | system package |
@@ -87,10 +87,11 @@ bash scripts/lint.sh --secrets  # secrets hygiene audit (gitignore, tracked file
 Without the rclone config, the deploy will finish (all services configured) but **the site will not be restored**.
 The deploy will fail at the final health check with "HTTP 403 — site not serving".
 
-You can also deploy without restore support and restore later:
+You can also deploy without restore support and restore later. Real deploys run via
+GitHub Actions (use `--ref dev` for dev targets and `--ref main` for prod targets):
 
 ```bash
-./deploy.sh <target> -n -i <server-ip>
+gh workflow run deploy.yml --ref dev -f environment=<target> -f action=deploy -f web_server=nginx -f server_ip=<server-ip>
 ```
 
 after setting up the rclone config manually on the server.

@@ -11,7 +11,8 @@
   no_log: true
   ansible.builtin.copy:
     dest: /etc/nginx/.grafana_htpasswd
-    content: "{{ grafana_htpasswd_user }}:{{ grafana_htpasswd }}\n"
+    # Accept a bare bcrypt hash or a full "user:hash" line (both documented).
+    content: "{{ grafana_htpasswd if ':' in grafana_htpasswd else grafana_htpasswd_user ~ ':' ~ grafana_htpasswd }}\n"
     owner: root
     group: www-data
     mode: "0640"
@@ -92,6 +93,17 @@
   delay: 2
   until: faro_sdk_download is succeeded
   when: faro_enabled | bool and faro_collector_url | length > 0
+
+- name: Deploy shared security headers snippet
+  become: true
+  ansible.builtin.template:
+    src: ds-security-base.conf.j2
+    dest: /etc/nginx/snippets/ds-security-base.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: Reload Nginx
 
 - name: Deploy Nginx SSL vhost
   become: true

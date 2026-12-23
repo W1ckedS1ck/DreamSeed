@@ -16,8 +16,10 @@ on:
 permissions:
   contents: read
 
+# Separate group: a rollback must not queue behind a deploy that waits for
+# the production approval. The operator accepts running it concurrently.
 concurrency:
-  group: env-${{ inputs.environment }}
+  group: rollback-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:
@@ -168,7 +170,7 @@ jobs:
             if [[ $i -eq 5 ]]; then echo "HTTP health check failed"; exit 1; fi
           done
           for i in 1 2 3; do
-            https_code=$(curl -sk -o /dev/null -w "%{http_code}" --connect-timeout 5 \
+            https_code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 \
               "https://$DOMAIN" || echo "000")
             if [[ "$https_code" =~ ^(200|301|302)$ ]]; then
               echo "HTTPS $https_code — OK"
@@ -179,6 +181,25 @@ jobs:
           done
           echo "HTTPS health check failed (HTTP was OK, SSL may be broken)"
           exit 1
+
+      # Restored files may be cached at the edge under the same URLs.
+      - name: Purge Cloudflare cache
+        if: steps.health.outcome == 'success'
+        continue-on-error: true
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ROLLBACK_DOMAIN: ${{ steps.domain.outputs.domain }}
+        run: |
+          set -euo pipefail
+          [[ -n "${CF_TOKEN:-}" ]] || { echo "::warning::no CF token — skipping purge"; exit 0; }
+          API="https://api.cloudflare.com/client/v4"
+          cfg() { printf 'header = "Authorization: Bearer %s"\n' "$CF_TOKEN"; }
+          zone_id=$(curl -sS --fail-with-body -m 20 --config <(cfg) \
+            "$API/zones?name=$ROLLBACK_DOMAIN" | jq -r '.result[0].id // empty')
+          [[ -n "$zone_id" ]] || { echo "::error::zone not found: $ROLLBACK_DOMAIN"; exit 1; }
+          curl -sS --fail-with-body -m 30 -X POST --config <(cfg) \
+            -H 'Content-Type: application/json' --data '{"purge_everything":true}' \
+            "$API/zones/$zone_id/purge_cache" | jq -c '{success,errors}'
 
       - name: Send completion notification
         if: always()

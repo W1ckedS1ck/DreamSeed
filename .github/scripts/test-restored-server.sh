@@ -103,7 +103,10 @@ if [ "$VMAGENT" = "active" ]; then pass "vmagent running"; else warn "vmagent: $
 
 if ssh ubuntu@"$SERVER_IP" "systemctl is-active mysqld_exporter"; then pass "MySQLd Exporter running"; else warn "MySQLd Exporter not running"; fi
 
-VMAE=$(ssh ubuntu@"$SERVER_IP" "curl -sf http://127.0.0.1:8429/metrics 2>/dev/null | grep 'vmagent_remotewrite_errors_total' | grep -o '[0-9]*$'" 2>/dev/null || echo "NO_DATA")
+# Counters are per-remote-write-URL: sum every sample (as check_services.sh
+# does) instead of taking the last value, so several URLs cannot cause a false
+# red when all but one report zero.
+VMAE=$(ssh ubuntu@"$SERVER_IP" "curl -sf http://127.0.0.1:8429/metrics 2>/dev/null | awk '/^vmagent_remotewrite_errors_total/ {sum+=\$2; n++} END {if (n>0) print sum+0; else print \"NO_DATA\"}'" 2>/dev/null || echo "NO_DATA")
 if [ "$VMAE" = "0" ]; then pass "vmagent remote write: 0 errors"; else fail "vmagent remote write errors: $VMAE"; fi
 
 WEB_EXP=$(ssh ubuntu@"$SERVER_IP" "systemctl is-active nginx_exporter 2>/dev/null || systemctl is-active apache_exporter 2>/dev/null || echo inactive")

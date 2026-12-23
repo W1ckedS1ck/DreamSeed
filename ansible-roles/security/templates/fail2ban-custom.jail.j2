@@ -4,6 +4,10 @@
 # Falls back to log-only (banaction=none) when CLOUDFLARE_FIREWALL_TOKEN is unset.
 # notes has NO spaces — the actionunban search URL must stay valid.
 
+{# Own public addresses: the box talks to its own public URL (checks, cron),
+   and a self-ban at the Cloudflare edge took the site down for the box. #}
+{% set _self_ips = ((ansible_facts.get('default_ipv4', {}).get('address', '')) ~ ' ' ~ (ansible_facts.get('default_ipv6', {}).get('address', ''))) | trim %}
+
 # ==== SSH ====
 
 [sshd]
@@ -21,7 +25,7 @@ filter = sshd[publickey=any]
 enabled     = true
 port        = http,https
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-modx-admin"]
+action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-modx-admin"]
 {% else %}
 banaction   = none
 {% endif %}
@@ -32,7 +36,7 @@ logpath  = /var/log/nginx/{{ domain }}-ssl-access.log
 {% else %}
 logpath  = /var/log/apache2/{{ domain }}-ssl-access.log
 {% endif %}
-ignoreip = 127.0.0.1/8 ::1{{ (" " ~ fail2ban_ignoreip) if (fail2ban_ignoreip | default('', true)) | length > 0 else '' }}
+ignoreip = 127.0.0.1/8 ::1 {{ _self_ips }}{{ (" " ~ fail2ban_ignoreip) if (fail2ban_ignoreip | default('', true)) | length > 0 else '' }}
 # Volumetric cap on POSTs to /connectors/index.php. 150 was below real admin
 # AJAX burst levels (a legit developer tripped it) — 1000 keeps the cap while
 # never banning a working admin. Per-account brute-force is MODX's native lockout.
@@ -46,7 +50,7 @@ bantime  = 3600
 enabled     = true
 port        = http,https
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-grafana"]
+action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-grafana"]
 {% else %}
 banaction   = none
 {% endif %}
@@ -57,7 +61,7 @@ logpath  = /var/log/nginx/{{ domain }}-ssl-access.log
 {% else %}
 logpath  = /var/log/apache2/{{ domain }}-ssl-access.log
 {% endif %}
-ignoreip = 127.0.0.1/8 ::1{{ (" " ~ fail2ban_ignoreip) if (fail2ban_ignoreip | default('', true)) | length > 0 else '' }}
+ignoreip = 127.0.0.1/8 ::1 {{ _self_ips }}{{ (" " ~ fail2ban_ignoreip) if (fail2ban_ignoreip | default('', true)) | length > 0 else '' }}
 maxretry    = 5
 findtime    = 600
 bantime     = 1h
@@ -69,14 +73,14 @@ bantime     = 1h
 enabled     = true
 port        = http,https
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-botsearch"]
+action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-botsearch"]
 {% else %}
 banaction   = none
 {% endif %}
 filter      = dreamseed-botsearch
 backend     = pyinotify
 logpath     = /var/log/nginx/{{ domain }}-ssl-access.log
-ignoreip = 127.0.0.1/8 ::1{{ (" " ~ fail2ban_ignoreip) if (fail2ban_ignoreip | default('', true)) | length > 0 else '' }}
+ignoreip = 127.0.0.1/8 ::1 {{ _self_ips }}{{ (" " ~ fail2ban_ignoreip) if (fail2ban_ignoreip | default('', true)) | length > 0 else '' }}
 maxretry    = 2
 findtime    = 600
 bantime     = 12h
@@ -85,14 +89,14 @@ bantime     = 12h
 enabled     = true
 port        = http,https
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-bad-request"]
+action      = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-bad-request"]
 {% else %}
 banaction   = none
 {% endif %}
 filter      = dreamseed-bad-request
 backend     = pyinotify
 logpath     = /var/log/nginx/{{ domain }}-ssl-access.log
-ignoreip = 127.0.0.1/8 ::1{{ (" " ~ fail2ban_ignoreip) if (fail2ban_ignoreip | default('', true)) | length > 0 else '' }}
+ignoreip = 127.0.0.1/8 ::1 {{ _self_ips }}{{ (" " ~ fail2ban_ignoreip) if (fail2ban_ignoreip | default('', true)) | length > 0 else '' }}
 maxretry    = 6
 findtime    = 600
 bantime     = 1h
@@ -137,7 +141,7 @@ bantime  = 1h
 [recidive]
 enabled  = true
 {% if cloudflare_firewall_token | default('', true) | length > 0 %}
-action   = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", cftoken="{{ cloudflare_firewall_token }}", notes="DreamSeed-recidive"]
+action   = cloudflare-token[cfzone="{{ cloudflare_zone_id | default('') }}", notes="DreamSeed-recidive"]
 {% else %}
 banaction = none
 {% endif %}

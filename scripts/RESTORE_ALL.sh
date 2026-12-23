@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
+# Stable collation: `sort -r` and `[ a \> b ]` must pick the newest backup by
+# name regardless of the server's locale.
+export LC_COLLATE=C
+
 # Ensure HOME is set for temp directories
 export HOME="${HOME:?ERROR: HOME environment variable not set}"
 
@@ -11,6 +15,21 @@ LOCK_FILE="$LOCK_DIR/restore_all.lock"
 exec 9>"$LOCK_FILE"
 if ! flock -n -x 9; then
     echo "ERROR: Restore already in progress ($LOCK_FILE)"
+    exit 1
+fi
+
+# ==== Block the hourly backup/upload cron for the restore duration ====
+# smart_backup.sh (:00) and upload_backups_to_gdrive.sh (:05) take their own
+# locks. Without these, a restore overlapping the hour could upload a
+# half-imported DB / half-extracted webroot as the newest cloud backup.
+exec 201>"$LOCK_DIR/smart_backup.lock"
+exec 202>"$LOCK_DIR/upload_gdrive.lock"
+if ! flock -w 600 201; then
+    echo "ERROR: smart_backup is running (waited 10 min) — retry after it finishes"
+    exit 1
+fi
+if ! flock -w 600 202; then
+    echo "ERROR: cloud upload is running (waited 10 min) — retry after it finishes"
     exit 1
 fi
 
@@ -87,6 +106,10 @@ START_TIME=$(date +%s)
 SERVICES_STOPPED=0
 RESTORE_TEMP_DIRS=()
 CLEANED=0
+PROJECT_MOVED=0
+# select_backup_cloud runs in a command substitution: its temp dirs cannot
+# reach RESTORE_TEMP_DIRS, so record them in a file the EXIT trap reads.
+RESTORE_TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/restore_dirs.XXXXXX") && chmod 600 "$RESTORE_TEMP_INDEX"
 
 cleanup_trap() {
     # Idempotent: a second signal during cleanup must not re-run it.
@@ -101,6 +124,24 @@ cleanup_trap() {
     for _d in "${RESTORE_TEMP_DIRS[@]:-}"; do
         rm -rf "$_d" 2>/dev/null || true
     done
+    if [ -f "${RESTORE_TEMP_INDEX:-}" ]; then
+        while IFS= read -r _d; do
+            [ -n "$_d" ] && rm -rf "$_d" 2>/dev/null || true
+        done <"$RESTORE_TEMP_INDEX"
+        rm -f "$RESTORE_TEMP_INDEX"
+    fi
+    # Interrupted mid-project-restore: the live webroot is the partial extract,
+    # the previous one is in .bak.$$. Put the previous one back.
+    if [ "${PROJECT_MOVED:-0}" -eq 1 ] && [ -d "${PROJECT_DIR}.bak.$$" ]; then
+        echo "Interrupted: restoring the previous webroot from ${PROJECT_DIR}.bak.$$" >&2
+        sudo rm -rf "$PROJECT_DIR" 2>/dev/null || true
+        if sudo mv "${PROJECT_DIR}.bak.$$" "$PROJECT_DIR" 2>/dev/null; then
+            PROJECT_MOVED=0
+            declare -F mount_cache_tmpfs >/dev/null && mount_cache_tmpfs 2>/dev/null || true
+        else
+            echo "MANUAL RECOVERY: sudo mv '${PROJECT_DIR}.bak.$$' '$PROJECT_DIR'" >&2
+        fi
+    fi
     # PRE_RESTORE_BACKUP_DIR is handled separately (not via RESTORE_TEMP_DIRS):
     # it holds the only recovery snapshot, so it must survive any exit path
     # (error, interrupt, or "manual intervention required") except a fully
@@ -127,24 +168,13 @@ trap cleanup_trap EXIT
 # INT/TERM must exit; the EXIT trap runs cleanup once (130/143 = 128+signal).
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
-print_header() {
-    echo ""
-    echo -e "${CYAN}======================================${NC}"
-    echo -e "${CYAN}  $1${NC}"
-    echo -e "${CYAN}======================================${NC}"
-    echo ""
-}
-
-show_menu() {
-    echo -e "${YELLOW}🎯 What to restore?${NC}"
-    echo ""
-    echo -e "  ${GREEN}1${NC}) Project files only"
-    echo -e "  ${GREEN}2${NC}) Database only"
-    echo -e "  ${GREEN}3${NC}) Project + database"
-    echo -e "  ${GREEN}4${NC}) Exit"
-    echo ""
-}
+# ==== Message helpers (moved to restore_helpers.sh) ====
+# Sourced here, at the same point in the flow as the original definitions,
+# with common_functions.sh's colour variables already in scope.
+# shellcheck source=restore_helpers.sh
+source "$SCRIPT_DIR/restore_helpers.sh"
 
 select_backup() {
     local dir="$1"
@@ -232,7 +262,8 @@ select_backup_cloud() {
         echo -e "${YELLOW}Downloading...${NC}" >&2
         local temp_dir
         temp_dir=$(mktemp -d "${HOME:?}/.tmp_restore_XXXXXX")
-        RESTORE_TEMP_DIRS+=("$temp_dir")
+        # Runs inside $(...): an array append would be lost (see the index file).
+        printf '%s\n' "$temp_dir" >>"${RESTORE_TEMP_INDEX:?RESTORE_TEMP_INDEX not set}"
         # >&2 keeps rclone chatter off stdout — this function's stdout IS the
         # return value when called via command substitution. rclone_retry adds
         # linear-backoff retries like every other rclone call in this repo.
@@ -509,6 +540,13 @@ if [ -n "$SELECTED_PROJECT" ]; then
         echo -e "${RED}✗ Project archive corrupted: $(basename "$SELECTED_PROJECT")${NC}"
         exit 1
     fi
+    # Hardlink members bypass the name check below (tar stores the target in
+    # the header, not the member name): reject links pointing outside.
+    if timeout 300 sudo tar -tvzf "$SELECTED_PROJECT" 2>/dev/null |
+        awk '$1 ~ /^h/ && ($0 ~ / link to \// || $0 ~ / link to \.\./) {bad=1} END {exit !bad}'; then
+        echo -e "${RED}✗ Project archive has hardlink entries pointing outside: $(basename "$SELECTED_PROJECT")${NC}"
+        exit 1
+    fi
     if timeout 300 sudo tar -tzf "$SELECTED_PROJECT" 2>/dev/null | pipe_has -E '^/|(^|/)\.\.(/|$)'; then
         echo -e "${RED}✗ Project archive contains absolute or path-traversal entries: $(basename "$SELECTED_PROJECT")${NC}"
         exit 1
@@ -655,7 +693,13 @@ if [ -n "$SELECTED_PROJECT" ]; then
     # Backup current project (unmount cache tmpfs first — see helper above)
     if [ -d "$PROJECT_DIR" ]; then
         umount_cache_tmpfs "$PROJECT_DIR"
+        # A stale .bak.<recycled pid> would make mv nest the webroot inside it.
+        [ -e "${PROJECT_DIR}.bak.$$" ] && {
+            echo "ERROR: stale snapshot ${PROJECT_DIR}.bak.$$ exists — remove it first" >&2
+            exit 1
+        }
         sudo mv "$PROJECT_DIR" "${PROJECT_DIR}.bak.$$"
+        PROJECT_MOVED=1
     fi
     sudo mkdir -p "$PROJECT_DIR"
 
@@ -677,6 +721,7 @@ if [ -n "$SELECTED_PROJECT" ]; then
         else
             umount_cache_tmpfs "${PROJECT_DIR}.bak.$$"
             sudo rm -rf "${PROJECT_DIR}.bak.$$" 2>/dev/null || true
+            PROJECT_MOVED=0
             sudo mkdir -p "$PROJECT_DIR/core/xpdo/cache"
             sudo chown -R www-data:www-data "$PROJECT_DIR"
             sudo chmod g+s "$PROJECT_DIR"

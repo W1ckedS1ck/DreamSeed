@@ -46,10 +46,7 @@ server {
     ssl_certificate_key /etc/ssl/private/selfsigned.key;
 {% endif %}
 
-    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    include /etc/nginx/snippets/ds-security-base.conf;
     add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
 {% if deploy_env not in ['prod', 'prod-hetz'] %}
     add_header X-Robots-Tag "noindex, nofollow" always;
@@ -84,10 +81,7 @@ server {
     location ^~ /personal-account {
         add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
         add_header Cloudflare-CDN-Cache-Control "no-store" always;
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        include /etc/nginx/snippets/ds-security-base.conf;
         try_files $uri $uri/ @modx;
     }
 
@@ -155,11 +149,15 @@ server {
 
     location = /share-tree.php {
         limit_except GET { deny all; }
+        limit_req zone=ds_endpoints burst=20 nodelay;
+        limit_req_status 429;
         include /etc/nginx/snippets/ds-fastcgi-php.conf;
     }
 
     location = /share-tree-img.php {
         limit_except GET { deny all; }
+        limit_req zone=ds_endpoints burst=20 nodelay;
+        limit_req_status 429;
         include /etc/nginx/snippets/ds-fastcgi-php.conf;
     }
 
@@ -170,10 +168,7 @@ server {
     location ^~ /manager {
         limit_req zone=modx_admin burst=200 nodelay;
         add_header Cache-Control "no-store, no-cache, must-revalidate" always;
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        include /etc/nginx/snippets/ds-security-base.conf;
         add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
         add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.gravatar.com; font-src 'self' data:; frame-ancestors 'self';" always;
         try_files $uri $uri/ @modx;
@@ -184,6 +179,12 @@ server {
     location ^~ /connectors {
         limit_req zone=modx_login burst=120 nodelay;
         add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+        # This location declares its own add_header, so every server-level
+        # add_header is dropped. Include the shared neutral headers explicitly.
+        # CSP is intentionally NOT added here: MODX connectors are AJAX/file
+        # endpoints and a wrong policy would break the manager (see ADR-004).
+        include /etc/nginx/snippets/ds-security-base.conf;
+        add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
         try_files $uri $uri/ @modx;
 
         {% include 'php_fastcgi.conf.j2' %}
@@ -199,25 +200,29 @@ server {
         add_header Cache-Control "no-store, no-cache, must-revalidate" always;
     }
 
+    # Uploaded/media paths must never execute PHP (webshell defense).
+    # /assets/components/ is the MODX convention for component endpoints
+    # (chat, map, miniShop2, payment, hybridauth) and stays executable; /core
+    # is already fully denied by `location ^~ /core`.
+    location ~* ^/(uploads|assets/(?!(components)/)).*\.php$ {
+        return 403;
+    }
+
     {% include 'php_fastcgi.conf.j2' %}
 
     location ~* \.(jpg|jpeg|png)$ {
         try_files $uri$webp_ext $uri =404;
         expires 30d;
         add_header Cache-Control "public, immutable";
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        # The response depends on Accept (webp variant): caches must vary on it.
+        add_header Vary Accept always;
+        include /etc/nginx/snippets/ds-security-base.conf;
     }
 
     location ~* \.(ico|css|js|svg|woff|woff2|ttf|eot|otf|webp|mp4|webm|m4v|ogg)$ {
         expires 30d;
         add_header Cache-Control "public, immutable";
-        add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        include /etc/nginx/snippets/ds-security-base.conf;
     }
 
     location ^~ /core {
@@ -243,6 +248,11 @@ server {
 
     # Grafana Live WebSocket support
     location ^~ /grafana/api/live/ {
+{% if grafana_htpasswd | default('') | length > 0 %}
+        # Same gate as /grafana: the ^~ prefix would otherwise bypass it.
+        auth_basic "Grafana";
+        auth_basic_user_file /etc/nginx/.grafana_htpasswd;
+{% endif %}
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;

@@ -103,11 +103,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ steps.parse.outputs.target }}
+          IP: ${{ steps.parse.outputs.ip }}
           PERMISSION: ${{ steps.check.outputs.permission }}
           ISSUE: ${{ github.event.issue.number }}
           USER: ${{ github.event.comment.user.login }}
           REPO: ${{ github.repository }}
         run: |
+          # An arbitrary -i IP would send deploy secrets to a host the caller
+          # controls, so only admins may override the server IP.
+          if [[ -n "$IP" ]] && [[ "$PERMISSION" != "admin" ]]; then
+            gh issue comment "$ISSUE" \
+              --repo "$REPO" \
+              --body "⛔ @$USER — the -i IP override requires **admin** permissions (your role: $PERMISSION)."
+            echo "::error::-i IP override requires admin (got $PERMISSION)"
+            exit 1
+          fi
           if [[ "$TARGET" =~ ^prod ]] && [[ "$PERMISSION" != "admin" ]]; then
             gh issue comment "$ISSUE" \
               --repo "$REPO" \
@@ -191,3 +201,27 @@ jobs:
           gh issue comment "$ISSUE" \
             --repo "$REPO" \
             --body "Destroy **$TARGET** triggered by @$USER"
+
+      - name: Write job summary
+        if: always()
+        env:
+          COMMAND: ${{ steps.parse.outputs.command }}
+          TARGET: ${{ steps.parse.outputs.target }}
+          WEB_SERVER: ${{ steps.parse.outputs.web_server }}
+          ALLOWED: ${{ steps.check.outputs.allowed }}
+          PERMISSION: ${{ steps.check.outputs.permission }}
+          AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_URL: ${{ github.event.comment.html_url }}
+        run: |
+          {
+            echo "## 🤖 ChatOps"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Command | \`${COMMAND:-none}\` |"
+            [ -n "${TARGET:-}" ] && echo "| Target | ${TARGET} |"
+            [ -n "${WEB_SERVER:-}" ] && echo "| Web server | ${WEB_SERVER} |"
+            echo "| Author | @${AUTHOR} (${PERMISSION:-none}) |"
+            echo "| Allowed | ${ALLOWED:-false} |"
+            echo "| Comment | [link](${COMMENT_URL}) |"
+          } >> "$GITHUB_STEP_SUMMARY"

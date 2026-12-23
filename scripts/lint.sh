@@ -71,6 +71,16 @@ ci_annotation() {
     fi
 }
 
+# Print tracked files containing Cyrillic text (one path per line).
+# -P keeps the range as codepoints: a literal Cyrillic pattern here would self-flag.
+# -I skips binary files; docs/private/ and CLAUDE.md are gitignored, so they are
+# naturally outside the tracked-file set (and checked separately in the audit).
+cyrillic_files() {
+    local root="${1:-.}"
+    # C.UTF-8 keeps \x{...} codepoint-based; in a byte locale PCRE rejects the range.
+    LC_ALL=C.UTF-8 git -C "$root" grep -l -I -P '[\x{0400}-\x{052F}]' -- . 2>/dev/null || true
+}
+
 # ----- Linters -----
 
 run_shellcheck() {
@@ -308,7 +318,7 @@ run_terraform_validate() {
         return 0
     fi
     local tf
-    tf=$(command -v tofu || command -v terraform)
+    tf=$(command -v terraform || command -v tofu)
 
     local dirs=() d i
     for d in terraform/aws terraform/hetzner terraform/grafana terraform/cloudflare terraform/gcp; do
@@ -390,7 +400,7 @@ run_terraform_fmt() {
         return 0
     fi
     local tf
-    tf=$(command -v tofu || command -v terraform)
+    tf=$(command -v terraform || command -v tofu)
 
     # Single recursive pass over the whole terraform/ tree (all provider roots).
     # This is the same scope ci.yml used to check with a raw
@@ -470,6 +480,23 @@ run_markdownlint() {
         ci_annotation "markdownlint" "fail"
     fi
     group_end
+}
+
+run_language_check() {
+    group_start "Language Check"
+    local files rc=0
+    files="$(cyrillic_files "$SCRIPT_DIR")"
+    if [[ -n "$files" ]]; then
+        print_fail "Cyrillic text found in tracked files (Russian notes belong only in gitignored docs/private/ and CLAUDE.md)"
+        echo "$files" | sed 's/^/    /'
+        ci_annotation "Language Check" "fail"
+        rc=1
+    else
+        print_ok "No Cyrillic text in tracked files"
+        ci_annotation "Language Check" "pass"
+    fi
+    group_end
+    return $rc
 }
 
 run_secrets_audit() {
@@ -582,6 +609,11 @@ run_secrets_audit() {
         print_ok "No hardcoded secrets"
     fi
 
+    # Tracked files must stay in English; Russian internal notes are gitignored.
+    if ! run_language_check; then
+        ((++issues))
+    fi
+
     if [[ $issues -eq 0 ]]; then
         print_ok "All secrets checks passed"
         ci_annotation "Secrets Audit" "pass"
@@ -668,6 +700,11 @@ list_tools() {
 }
 
 # ----- Main -----
+
+# Sourced by tests/bats/language.bats to exercise the helpers without running linters.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+    return 0
+fi
 
 usage() {
     cat <<EOF

@@ -30,8 +30,8 @@ bypass actor or a weakened rule added in the GitHub UI shows up as a **high**
 finding, even if the required check names still match `ci.yml`.
 
 Changing the ruleset on purpose is a PR: update the JSON in the same change.
-When you add a CI job, update the file's `required_status_checks` too (CLAUDE.md
-already requires the ruleset change; the file is the place it lives in git).
+When you add a CI job, update the file's `required_status_checks` too (the repo
+rule already requires the ruleset change; the file is the place it lives in git).
 Regenerate it from the live ruleset with `gh api repos/<repo>/rulesets/<id>`
 and `ruleset_snapshot()` from `scripts/github_posture.py`, so the normalisation
 matches.

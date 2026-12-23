@@ -12,14 +12,17 @@ PHP_VERSION="${PHP_VERSION:-8.3}"
 ANSIBLE_PLAYBOOK="${ANSIBLE_PLAYBOOK:-ansible-playbook}"
 TERRAFORM="${TERRAFORM:-}"
 if [[ -z "$TERRAFORM" ]]; then
-    if command -v tofu &>/dev/null; then
-        TERRAFORM="tofu"
-    elif command -v terraform &>/dev/null; then
+    # Terraform first: the committed .terraform.lock.hcl files pin
+    # registry.terraform.io providers and CI runs Terraform. OpenTofu stays as
+    # a fallback for machines/environments that only ship tofu.
+    if command -v terraform &>/dev/null; then
         TERRAFORM="terraform"
-    else
-        echo "Error: neither tofu nor terraform found in PATH"
-        exit 1
+    elif command -v tofu &>/dev/null; then
+        TERRAFORM="tofu"
     fi
+    # Presence is enforced by preflight_checks only when Terraform is actually
+    # used. --offline / -i deploys must keep working when the CLI (or the
+    # Terraform Cloud backend) is unavailable.
 fi
 
 RED=$'\033[0;31m'
@@ -38,7 +41,7 @@ CLOUDINIT_ATTEMPTS=15 CLOUDINIT_INTERVAL=2
 
 TARGET="" WEB_SERVER="" TF_PROVIDER="" TF_WORKSPACE="" TARGET_PREFIX=""
 DEPLOY_DOMAIN="" ENV_FILE="" TF_DIR="" SERVER_IP=""
-SKIP_TERRAFORM=false EXISTING_IP="" DESTROY_MODE=false PARALLEL_MODE=false DRY_RUN=false CHECK_MODE=false SKIP_DNS=false
+SKIP_TERRAFORM=false OFFLINE_MODE=false EXISTING_IP="" DESTROY_MODE=false PARALLEL_MODE=false DRY_RUN=false CHECK_MODE=false SKIP_DNS=false
 STEP_NAMES=() STEP_TIMES=() STEP_START=0
 
 DEPLOY_START=$(date +%s)
@@ -46,6 +49,9 @@ mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/deploy_$(date +%Y%m%d_%H%M%S).log"
 DEPLOY_TF_LOG="$LOG_DIR/terraform_$(date +%Y%m%d_%H%M%S).log"
 DEPLOY_HISTORY="$LOG_DIR/deploy_history.log"
+# Last known server IP per target — the Terraform-free fallback (--offline).
+# Owner-approved last resort only (TFC outage): never for infrastructure changes.
+LAST_IP_CACHE="$SCRIPT_DIR/secrets/last_ips.tsv"
 : >"$LOG"
 chmod 600 "$LOG"
 : >"$DEPLOY_TF_LOG"

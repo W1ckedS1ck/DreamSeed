@@ -49,14 +49,17 @@ jobs:
       - name: Run ShellCheck
         run: bash scripts/lint.sh --ci --shellcheck
       - name: Install bats-core
-        # Pinned exact version (Renovate-tracked) — a test-only tool with no
-        # lockfile in this repo, so the ad-hoc install audit is waived.
-        # Install into a user-writable prefix: the runner's global npm prefix
-        # (/usr/local) is root-owned, and sudo npm is avoided on purpose.
-        # zizmor: ignore[adhoc-packages]
-        run: npm install -g --prefix "$HOME/.local" "bats@$BATS_VERSION"
-      - name: Add bats to PATH
-        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        # Official bats-core action pinned to a full commit SHA (Renovate
+        # tracks the digest). Replaces the npm global install, which Scorecard
+        # flagged as an unpinned dependency (no lockfile for a global CLI).
+        # The bats libraries are not used by these tests.
+        uses: bats-core/bats-action@3566550e0f594451ac0f58fcbfdeca93aa29a45e # 4.1.0
+        with:
+          bats-version: ${{ env.BATS_VERSION }}
+          support-install: false
+          assert-install: false
+          detik-install: false
+          file-install: false
       - name: Bash unit tests (bats)
         run: bats --print-output-on-failure tests/bats
       - name: Cloudflare IP updater selftest
@@ -359,7 +362,7 @@ jobs:
     name: Deploy Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Push-only: loads real secrets and executes PR-modified code — never run on PRs.
+    # Push-only: executes the full deploy.sh path from the pushed ref.
     if: github.event_name != 'pull_request'
     # Smoke-test the REAL deploy.sh orchestration path (CLI parsing, target
     # resolution, .env parsing, preflight, playbook presence + syntax) — the
@@ -376,22 +379,24 @@ jobs:
         run: echo "Deploy Check started at $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
       - uses: $/.github/actions/setup-terraform
       - uses: $/.github/actions/setup-ansible
-      - uses: $/.github/actions/setup-secrets
-        with:
-          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
-          vault-password: ${{ secrets.VAULT_PASSWORD }}
-      - uses: $/.github/actions/setup-env
-        with:
-          hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
-          ssh_private_key: ${{ secrets.SSH_PRIVATE_KEY }}
-          vault_password: ${{ secrets.VAULT_PASSWORD }}
-      - name: Target config
+      # No real secrets: check mode only validates orchestration (the same
+      # run passes locally with a throwaway key and placeholder values).
+      - name: Ephemeral SSH key
+        run: ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/deploy_key"
+      - name: Placeholder .env
         run: |
-          cat >> secrets/.env << 'EOF'
-          DEV_HETZ_SSH_KEY_NAME=Vitali.pub
-          DEV_HETZ_PRIMARY_IP_NAME=primary_ip-1
-          DEV_HETZ_SERVER_TYPE=cx23
-          EOF
+          mkdir -p secrets
+          {
+            echo "HCLOUD_TOKEN=dummy"
+            echo "DB_PASS=dummy"
+            echo "GRAFANA_PASS=dummy"
+            echo "SSH_PRIVATE_KEY_PATH=$RUNNER_TEMP/deploy_key"
+            echo "SSH_PUBLIC_KEY_PATH=$RUNNER_TEMP/deploy_key.pub"
+            echo "DEV_HETZ_SSH_KEY_NAME=Vitali.pub"
+            echo "DEV_HETZ_PRIMARY_IP_NAME=primary_ip-1"
+            echo "DEV_HETZ_SERVER_TYPE=cx23"
+          } > secrets/.env
+          chmod 600 secrets/.env
       - name: Run Deploy Check (deploy.sh -c)
         env:
           GIT_REF: refs/heads/dev
@@ -416,3 +421,71 @@ jobs:
           version: ${{ env.UV_VERSION }}
       - name: Run zizmor
         run: bash scripts/lint.sh --ci --zizmor
+
+  summary:
+    name: CI Summary
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Display-only aggregator for push runs (a PR already lists every check
+    # natively). Push-only also keeps it out of the Protect Main required set.
+    if: always() && github.event_name != 'pull_request'
+    needs:
+      - shellcheck
+      - ansible-lint
+      - terraform-checks
+      - checkov
+      - trivy
+      - gitleaks
+      - actionlint
+      - yamllint
+      - pre-commit
+      - env-contract
+      - deploy-check
+      - zizmor
+    permissions:
+      contents: read
+    steps:
+      - name: Write run summary
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - "$RUN_URL" "$REF_NAME" "$SHA" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, sys
+
+          url, ref, sha = sys.argv[1:4]
+          needs = json.loads(os.environ["RESULTS"])
+          names = {
+              "shellcheck": "ShellCheck",
+              "ansible-lint": "Ansible Lint",
+              "terraform-checks": "Terraform Lint + Validate",
+              "checkov": "IaC Compliance (Checkov)",
+              "trivy": "Terraform Security",
+              "gitleaks": "Secret Scan",
+              "actionlint": "GitHub Actions Lint",
+              "yamllint": "YAML Lint",
+              "pre-commit": "Pre-commit",
+              "env-contract": ".env Parser Contract",
+              "deploy-check": "Deploy Check",
+              "zizmor": "GitHub Actions Security",
+          }
+          icon = {"success": "✅", "failure": "❌", "cancelled": "🚫", "skipped": "⏭️"}
+          rows = sorted(
+              (names.get(job, job), info.get("result", "unknown"))
+              for job, info in needs.items()
+          )
+          failed = [name for name, result in rows if result == "failure"]
+
+          print("## ⚡ CI Summary\n")
+          print(f"`{ref}` · `{sha[:7]}` · [workflow run]({url})\n")
+          print("| Job | Result |")
+          print("|---|---|")
+          for name, result in rows:
+              print(f"| {icon.get(result, '❔')} {name} | {result} |")
+          print()
+          print("❌ **CI failed**" if failed else "✅ **All checks passed**")
+          # A required check must not be green when a dependency failed.
+          sys.exit(1 if failed else 0)
+          PY

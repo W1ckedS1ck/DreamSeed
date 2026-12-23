@@ -12,10 +12,12 @@
 - [How to connect](#how-to-connect)
 - [Alert Channels Overview](#alert-channels-overview)
 - [Layer 1: Grafana Alerts (G1–G29)](#-layer-1-grafana-alerts)
-- [Layer 2: Better Stack Alerts (B1–B13)](#-layer-2-better-stack-alerts)
+- [Layer 2: Cloud Alerts (B1–B13)](#-layer-2-cloud-alerts)
 - [Layer 3: Script Direct Alerts (S1–S2)](#-layer-3-script-direct-alerts)
 - [Layer 4: CI/CD & Infrastructure Alerts (D1)](#-layer-4-cicd-and-infrastructure-alerts)
 - [Quick Reference — What to do first](#quick-reference--what-to-do-first)
+- [Public runbook: GCP dev stand](#public-runbook-gcp-dev-stand)
+- [Public runbook: Cloudflare cache purge after deploy](#public-runbook-cloudflare-cache-purge-after-deploy)
 - [Emergency contacts](#emergency-contacts)
 - [Last resort — full restore](#last-resort--full-restore)
 
@@ -121,6 +123,19 @@ If you're not in the chat — ask to be added.
 4. **SSH into the server** — see below for connection details
 5. **Follow the section below** that matches your alert title
 
+> **Log forensics:** `journalctl` on a host covers only the current boot. Dev and
+> DR hosts are routinely reprovisioned; a new `/etc/machine-id` starts a new
+> journal directory, so logs from before the rebuild are not reachable with
+> `journalctl -b -1`. Use Grafana Cloud Loki (shipped by Promtail) as the source
+> of truth for anything that happened before the current boot. Stale directories
+> under `/var/log/journal/<old-machine-id>` are harmless leftovers.
+>
+> MODX application-level errors do not have a dedicated log file here:
+> `core/cache/logs` is a tmpfs path that is recreated on every boot. PHP-level
+> errors still land in `/var/log/php*-fpm.log` and the nginx error log, both of
+> which Promtail ships to Loki. Use those for forensics instead of looking for a
+> MODX `error.log`.
+
 ---
 
 ## How to connect
@@ -154,6 +169,24 @@ Use cloud console to restart:
 | Hetzner (dev) | <https://console.hetzner.cloud> |
 | Hetzner Cloud (prod-hetz) | <https://console.hetzner.cloud> |
 
+### Avoid SSH self-bans during diagnostics
+
+The `sshd` fail2ban jail has `maxretry=5` over 600 s, `bantime=1h` and no
+`ignoreip` by design. Opening many short-lived SSH connections from one source
+(aborted handshakes count as failed publickey attempts) can ban your own IP —
+this happened during parallel diagnostics in December 2026.
+
+- Deployments are safe: `ansible.cfg` already uses `ControlMaster=auto` and
+  `ControlPersist=600s`, so Ansible multiplexes SSH instead of opening many
+  connections even with `forks=20`.
+- For manual diagnostics, use **one multiplexed session** or batch commands into
+  a single `ssh` call. Do not fan out parallel `ssh` invocations.
+- If you are already banned: wait for the 1-hour ban to expire, or use the
+  Hetzner console (VNC). A runtime `fail2ban-client set sshd addignoreip` is
+  only a preventive measure; it cannot help once the connection is rejected.
+- Do not add a permanent `ignoreip`. Dynamic IPs and shared CI runner ranges
+  make it unreliable, and it would create a silent trusted bypass.
+
 ---
 
 ## Alert Channels Overview
@@ -161,7 +194,7 @@ Use cloud console to restart:
 | Layer | Prefix | Source | What it monitors | Survives server death? |
 |-------|--------|--------|-----------------|----------------------|
 | 1 | G1–G29 | Grafana (on-server) | CPU, RAM, Disk, Swap, Nginx/Apache, MySQL, PHP-FPM, Site, Site slow, MODX core, MODX cache, VictoriaMetrics, Redis, Backup cron, Site check, Service check, SSL, Admin login, MiniShop2, DB tables, Backup verify, VMAgent, Cloud Upload, Fail2ban, Promtail, Node Exporter, Telegram Bot (+ 2 metric-only sections) | ❌ No |
-| 2 | B1–B13 | Better Stack (cloud) | HTTP uptime (6 monitors), Cron heartbeats (6 heartbeats), Grafana Cloud SM | ✅ Yes |
+| 2 | B1–B13 | Cloud (Better Stack + Grafana Cloud SM) | HTTP uptime (6 monitors), Cron heartbeats (6 heartbeats), Grafana Cloud SM (B8), GitHub Posture findings → Telegram | ✅ Yes |
 | 3 | S1–S2 | Scripts (on-server) | Backup failures, GDrive upload failures | ❌ No |
 
 All alerts → same Telegram topic.
@@ -770,7 +803,7 @@ curl -s http://127.0.0.1:8428/health
 ```bash
 # Check local certificate
 sudo certbot certificates 2>/dev/null || echo "No LE cert"
-ls -la /etc/letsencrypt/live/$(hostname | sed 's/dreamseed-//')/fullchain.pem 2>/dev/null
+ls -la /etc/letsencrypt/live/*/fullchain.pem 2>/dev/null   # one dir per domain
 
 # Check days remaining manually
 openssl x509 -enddate -noout -in /etc/letsencrypt/live/*/fullchain.pem 2>/dev/null
@@ -1247,7 +1280,7 @@ sudo systemctl restart telegram-bot
 
 ---
 
-## 🔴 Layer 2: Better Stack Alerts
+## 🔴 Layer 2: Cloud Alerts
 
 ---
 
@@ -1639,7 +1672,7 @@ ssh prod "sudo tail -50 /var/log/nginx/error.log"
 
 - If the page is 200 but the keyword is gone → product/template changed; republish or restore the resource
 - If 5xx → follow G5/G6
-- If only the edge sees it → Cloudflare cache: purge `/catalog/bamboo` (see "Deleting sensitive files from webroot" note in CLAUDE.md)
+- If only the edge sees it → Cloudflare cache: purge `/catalog/bamboo` (see the targeted cache purge note in this runbook)
 
 ---
 
@@ -1786,6 +1819,62 @@ ssh prod "rclone delete gdrive-crypt:DreamSeed/backups/old_file --dry-run 2>&1"
 
 ---
 
+## Public runbook: GCP dev stand
+
+The `[M] GCP Instance` workflow (`.github/workflows/gcp-instance.yml`) manages one disposable
+Terraform-only VM in `terraform/gcp/`. It is **not** an environment: no `deploy.sh` target, no DNS
+record, no automatic app deploy, and nothing on the box is a source of truth (ADR-009,
+`docs/gcp-sidecar.md`). Required repo secrets are `TF_API_TOKEN`, `GCP_PROJECT_ID`, `GCP_SA_KEY` and
+`GCP_SSH_PUBLIC_KEY` (names only). `GCP_IMAGE` is the one defined GCP repo variable; `GCP_PRESET`
+and `GCP_NAME` fall back to `paid` and `dreamseed-gcp`.
+
+**Apply** — from `main` (the workflow is on the default branch):
+
+```bash
+gh workflow run gcp-instance.yml --ref main -f action=apply -f preset=paid
+```
+
+Or from `dev`: the HEAD commit must touch `terraform/gcp/**`,
+`.github/workflows/gcp-instance.yml` or `.github/gcp-apply` **and** contain `[gcp-apply]` in its
+message. A bare empty commit does not fire the workflow. The run summary prints the IP and SSH
+command. Push runs always apply.
+
+**Destroy** — dispatch from `main` only:
+
+```bash
+gh workflow run gcp-instance.yml --ref main -f action=destroy -f confirm="destroy gcp"
+```
+
+The gate compares `CONFIRM` to the literal `destroy gcp` (`gcp-instance.yml:154`). The workflow's
+input description and error text say `destroy dev-gcp`; that text is stale — use the value the
+code checks. Destroy runs `terraform destroy -auto-approve` in the `dreamseed-gcp` Terraform Cloud
+workspace. No Compute API deletion from `dev` is needed.
+
+---
+
+## Public runbook: Cloudflare cache purge after deploy
+
+The only purge automation in tracked `.github/` is the step named **Purge Cloudflare cache** in
+`.github/workflows/deploy.yml:223-264`. Verified behaviour:
+
+- Runs after a successful `action=deploy` (not destroy); `continue-on-error: true`, so a purge
+  failure does not fail the deploy.
+- Uses `CLOUDFLARE_API_TOKEN` to resolve the zone by name, then POSTs
+  `{"purge_everything":true}` — a **full-zone** purge, not a URL-specific one.
+- Zone mapping: `prod` / `prod-hetz` / `prod-aws` → `dreamseed.online`; `dev` / `dev-hetz` /
+  `dev-aws` → `vitalikuts.online`. Unknown environments and a missing token are skipped with a
+  warning.
+- Check the step output (`{success, errors}`) in the run. There is no separate purge workflow or
+  purge script in `.github/` (verified by searching `purge_cache` / `purge_everything` across the
+  repository).
+
+For a _targeted_ purge (e.g. after deleting sensitive files from the webroot, where the edge can
+keep serving stale HIT copies), there is no tracked workflow or script — use the Cloudflare
+dashboard/API manually and escalate if unsure. Do not assume the deploy step's full-zone purge is a
+targeted purge.
+
+---
+
 ## Quick Reference — What to do first
 
 | You see | Step 1 | Step 2 |
@@ -1822,7 +1911,36 @@ ssh prod "rclone delete gdrive-crypt:DreamSeed/backups/old_file --dry-run 2>&1"
 | Cloudflare | <https://www.cloudflarestatus.com> |
 | Better Stack | <https://status.betterstack.com> |
 | GitHub | <https://www.githubstatus.com> |
+| HashiCorp (HCP Terraform) | <https://status.hashicorp.com> |
 | Ubuntu (security) | <https://ubuntu.com/security/notices> |
+
+### HCP Terraform outage — deploy without Terraform
+
+Terraform Cloud is only needed to provision or replace servers. When it is
+down, `deploy.sh` can reconfigure the existing server without touching
+Terraform state:
+
+```bash
+# Reuse the IP from the last successful deploy (secrets/last_ips.tsv)
+./deploy.sh prod-hetz -n --offline
+
+# Or pass the IP explicitly (same as the CI `server_ip` input)
+./deploy.sh prod-hetz -n -i 178.105.235.126
+```
+
+> **Last resort — owner approval required.** Use `--offline` only when HCP
+> Terraform is unavailable and the owner has explicitly confirmed it. It does
+> not refresh or verify state, so it must never become the normal deploy path.
+
+`--offline` skips `init/plan/apply`. Without `-i` it resolves the origin in
+this order: **Hetzner API** (server `dreamseed-<target>`) → **Cloudflare A
+record** → `secrets/last_ips.tsv`. A re-provisioned box with a new IP is
+therefore picked up automatically, and a stale cache is corrected with a
+warning instead of sending Ansible to the wrong server. It fails loudly when
+no source has an IP and cannot be combined with `--destroy`.
+Infrastructure changes (resize, new server, DNS for a new IP) still require
+Terraform — the fallback only replays Ansible on the current box. In GitHub
+Actions the equivalent is `Deploy` with `server_ip` filled in.
 
 ### Useful links
 

@@ -8,10 +8,19 @@ LOCK_DIR="${HOME:-/root}/.locks"
 mkdir -p "$LOCK_DIR"
 LOCK_FILE="$LOCK_DIR/check_services.lock"
 exec 200>"$LOCK_FILE"
-flock -n 200 || {
-    echo "check_services already running, skipping"
-    exit 0
-}
+if [[ "${CHECK_SERVICES_STRICT:-0}" == "1" ]]; then
+    # Called from deploy.sh: wait for a concurrent timer run instead of
+    # reporting success without having checked anything.
+    flock -w 120 200 || {
+        echo "check_services lock busy for 120s"
+        exit 75
+    }
+else
+    flock -n 200 || {
+        echo "check_services already running, skipping"
+        exit 0
+    }
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common_functions.sh"
@@ -21,8 +30,8 @@ source "$SCRIPT_DIR/common_functions.sh"
 # (>30 min, e.g. left behind by a failed deploy) is ignored — checks resume.
 # The heartbeat is still pushed so the "Not Running" alert doesn't false-fire
 # during a >10-min deploy (checks are intentionally paused, not broken).
-if [ -f /tmp/.dreamseed_deploying ]; then
-    _deploy_marker_mtime=$(stat -c %Y /tmp/.dreamseed_deploying 2>/dev/null || echo 0)
+if [ -f /run/dreamseed/deploying ]; then
+    _deploy_marker_mtime=$(stat -c %Y /run/dreamseed/deploying 2>/dev/null || echo 0)
     if [ $(($(date +%s) - _deploy_marker_mtime)) -lt 1800 ]; then
         # Fresh server, early deploy: playbook-06 hasn't rendered .env yet.
         # The skip path only needs the DOMAIN label — don't hard-fail on .env.
@@ -77,7 +86,8 @@ _local_svcs=("php${PHP_VER}-fpm" "mariadb" "redis-server")
 if [[ -n "$WEB_SVC" ]]; then
     _local_svcs=("$WEB_SVC" "${_local_svcs[@]}")
 fi
-_mon_svcs=("node_exporter" "mysqld_exporter" "nginx_exporter" "redis_exporter" "victoria-metrics")
+_mon_svcs=("node_exporter" "mysqld_exporter" "redis_exporter" "victoria-metrics")
+[[ "$WEB_SVC" == "nginx" ]] && _mon_svcs+=("nginx_exporter")
 for s in "${_local_svcs[@]}"; do
     st=$(systemctl is-active "$s" 2>/dev/null || echo "inactive")
     if [[ "$st" == "active" ]]; then

@@ -70,7 +70,12 @@ dig +short @8.8.8.8 dreamseed.online
 SSH into server: curl -s ifconfig.me
 ```
 
-If DNS hasn't propagated → wait 5-10 min and re-run: `./deploy.sh <target> -n -i <ip> --no-dns`
+If DNS hasn't propagated → wait 5-10 min and re-run the deploy workflow with
+`-f skip_dns=true` (`--ref dev` for dev targets, `--ref main` for prod):
+
+```bash
+gh workflow run deploy.yml --ref dev -f environment=dev-hetz -f action=deploy -f web_server=nginx -f server_ip=<ip> -f skip_dns=true
+```
 
 ---
 
@@ -121,9 +126,9 @@ Check the last playbook output. Common failures:
 Re-run from last success:
 
 ```bash
-# After fixing the cause, re-deploy config only:
-./deploy.sh <target> -n -i <ip>
-# This skips Terraform + cloud-init, re-runs all 9 playbooks
+# After fixing the cause, re-deploy config only via Actions:
+gh workflow run deploy.yml --ref dev -f environment=dev-hetz -f action=deploy -f web_server=nginx -f server_ip=<ip>
+# server_ip skips Terraform + cloud-init; all 9 playbooks re-run
 ```
 
 ---
@@ -203,7 +208,7 @@ Key fields:
 - `severity` — `critical` / `warning` / `info`
 - `annotations.summary` — shown in Telegram (add it on the lines after the macro call)
 
-### Design rules (from CLAUDE.md)
+### Design rules
 
 - **`noDataState: Alerting`** — only for critical services with always-on metrics (MySQL, Nginx/Apache, Redis, check-services-cron). PHP-FPM, Site and VictoriaMetrics use `noDataState: OK` + `execErrState: Alerting` where applicable
 - **`noDataState: OK`** — for push/probe metrics (php-fpm, site-down, victoria, admin-login, ms2, db-tables, modx-core, ssl-expiry, backup-verify, cron-backup, vmagent)
@@ -220,7 +225,7 @@ Key fields:
    - `README.md` (By the Numbers, observability, monitoring table)
    - `docs/architecture.md` ("Monitoring & Alerting" section)
    - `docs/runbook.md` — add the matching G-section (the G numbering is a documentation index, not 1:1 with rules: G16/G17 are metrics, G6 covers Nginx+Apache)
-6. Deploy: `./deploy.sh <target> -n -i <ip> --no-dns`
+6. Deploy via Actions (`--ref dev` for dev targets, `--ref main` for prod): `gh workflow run deploy.yml --ref dev -f environment=dev-hetz -f action=deploy -f web_server=nginx -f server_ip=<ip> -f skip_dns=true`
 
 ---
 
@@ -294,6 +299,7 @@ ansible-roles/<name>/
    - `playbook-06-backup.yml` — backup/restore
    - `playbook-07-grafana.yml` — Grafana
    - `playbook-08-promtail.yml` — Promtail log shipping
+   - `playbook-09-pro.yml` — Ubuntu Pro (ESM) attachment
 
    Add a single include:
 
@@ -305,9 +311,9 @@ ansible-roles/<name>/
 
 4. **Add variables to `ansible/group_vars/all.yml`** if the role needs config
 
-5. **Deploy:** `./deploy.sh <target> -n -i <ip> --no-dns`
+5. **Deploy via Actions** (`--ref dev` for dev targets, `--ref main` for prod): `gh workflow run deploy.yml --ref dev -f environment=dev-hetz -f action=deploy -f web_server=nginx -f server_ip=<ip> -f skip_dns=true`
 
-### Gotchas (from CLAUDE.md)
+### Gotchas
 
 - `inject_facts_as_vars = False` — use `{{ ansible_facts['memtotal_mb'] }}`, not `{{ ansible_memtotal_mb }}`
 - `become` is NOT set at playbook level (all 9 playbooks declare `become: false`) — opt in with `become: true` per task

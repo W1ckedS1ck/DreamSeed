@@ -12,7 +12,9 @@ import re
 import sys
 from typing import Any
 
-JINJA_RE = re.compile(r"\{\{.*?\}\}")
+# Any Jinja2 delimiter, including multi-line {% ... %} / {# ... #}: a regex on
+# {{.*?}} alone misses those (reproduced).
+JINJA_DELIMS = ("{{", "}}", "{%", "%}", "{#", "#}")
 
 
 def _check_jinja(key, val):
@@ -24,7 +26,7 @@ def _check_jinja(key, val):
     user's own SSH keys), so a Jinja2 delimiter is never legitimate — either
     a bug or an attack. Fail the deploy instead of shipping it.
     """
-    if isinstance(val, str) and JINJA_RE.search(val):
+    if isinstance(val, str) and any(d in val for d in JINJA_DELIMS):
         raise SystemExit(
             f"ERROR: extra var '{key}' contains Jinja2 delimiters ({{{{...}}}}) — "
             "would be evaluated as template code by Ansible. Refusing to deploy."
@@ -39,11 +41,18 @@ def main():
     script_dir = sys.argv[2]
     dst = sys.argv[3]
 
+    server_ip = os.environ.get("SERVER_IP", "")
+    if server_ip and (
+        not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", server_ip)
+        or any(int(octet) > 255 for octet in server_ip.split("."))
+    ):
+        raise SystemExit(f"ERROR: invalid SERVER_IP {server_ip!r} (expected IPv4)")
+
     # group_vars/all.yml handles static defaults via lookup('env').
     # Only pass dynamic per-target vars that cannot be expressed in group_vars.
     data: dict[str, Any] = {
         "deploy_env": target,
-        "server_ip": os.environ.get("SERVER_IP", ""),
+        "server_ip": server_ip,
         "web_server": os.environ.get("WEB_SERVER", ""),
         "secrets_dir": f"{script_dir}/secrets",
         "scripts_dir": f"{script_dir}/scripts",

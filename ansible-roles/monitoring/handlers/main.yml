@@ -52,6 +52,9 @@
     name: systemd-journald
     state: restarted
 
+# Ubuntu's rsyslog.service has no ExecReload ("Job type reload is not
+# applicable") - a restart is required. rsyslogd -N1 already validated the
+# config before this handler can run.
 - name: Restart rsyslog
   become: true
   ansible.builtin.systemd:

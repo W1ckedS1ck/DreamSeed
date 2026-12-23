@@ -30,6 +30,7 @@
     - upload_backups_to_gdrive.sh
     - verify_backups.sh
     - RESTORE_ALL.sh
+    - restore_helpers.sh
     - send_report.sh
     - google_ads_report.sh
     - common_functions.sh

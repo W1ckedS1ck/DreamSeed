@@ -68,6 +68,62 @@
     key: "{{ item }}"
   loop: "{{ additional_ssh_keys | default([]) }}"
 
+- name: Read ubuntu authorized keys
+  become: true
+  ansible.builtin.slurp:
+    src: /home/ubuntu/.ssh/authorized_keys
+  register: ubuntu_authorized_keys_raw
+
+# cloud-init copies the Hetzner root key and then appends the additional
+# secrets, so the same key can land in the file two or three times. Keep one
+# copy per line; the guard below prevents ever writing an empty file.
+- name: Assert authorized keys survive deduplication
+  ansible.builtin.assert:
+    that:
+      - (ubuntu_authorized_keys_raw.content | b64decode).splitlines() | unique | list | length > 0
+    fail_msg: "authorized_keys would become empty — refusing to rewrite it"
+
+# A separate template matters: Jinja's join('\n') inside copy:content rendered
+# as a literal backslash-n on the remote, which merged all keys into one
+# invalid line and locked the host out. The template carries real newlines.
+- name: Deduplicate ubuntu authorized keys
+  become: true
+  ansible.builtin.template:
+    src: ubuntu-authorized-keys.j2
+    dest: /home/ubuntu/.ssh/authorized_keys
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+  vars:
+    authorized_key_lines: "{{ (ubuntu_authorized_keys_raw.content | b64decode).splitlines() | unique | list }}"
+
+# PermitRootLogin no makes this key unusable; leaving it only increases the
+# value of a root-owned key if SSH policy is ever relaxed by mistake.
+- name: Remove unused root authorized keys
+  become: true
+  ansible.builtin.file:
+    path: /root/.ssh/authorized_keys
+    state: absent
+
+# --- Sudo hygiene ---
+- name: Drop the cloud-init sudo duplicate for ubuntu
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/sudoers.d/90-cloud-init-users
+    regexp: '^ubuntu\s'
+    state: absent
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Keep one managed sudo rule with strict permissions
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/99-ubuntu
+    content: "ubuntu ALL=(ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
 # --- Fail2ban ---
 - name: Deploy custom MODX admin filter
   become: true
@@ -107,6 +163,41 @@
     owner: root
     group: root
     mode: "0644"
+  notify: Restart Fail2ban
+
+# Was only present on the server by hand: a fresh deploy referenced an
+# action.d file that did not exist and fail2ban would not start.
+- name: Deploy Cloudflare edge-ban action (referenced by the web jails)
+  become: true
+  ansible.builtin.copy:
+    src: cloudflare-token.conf
+    dest: /etc/fail2ban/action.d/cloudflare-token.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Fail2ban
+
+# Curl config read by the cloudflare-token action (--config). Keeps the token
+# out of every process argv; 0600 root because fail2ban runs as root.
+- name: Deploy Cloudflare API credentials for the edge-ban action
+  become: true
+  no_log: true
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/cloudflare-token.curl
+    content: |
+      header = "Authorization: Bearer {{ cloudflare_firewall_token }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: cloudflare_firewall_token | default('', true) | length > 0
+  notify: Restart Fail2ban
+
+- name: Remove Cloudflare API credentials when no token is configured
+  become: true
+  ansible.builtin.file:
+    path: /etc/fail2ban/cloudflare-token.curl
+    state: absent
+  when: cloudflare_firewall_token | default('', true) | length == 0
   notify: Restart Fail2ban
 
 - name: Deploy custom Fail2ban jails
@@ -248,13 +339,25 @@
 # --- Unattended Upgrades ---
 # Package installed in packages_common (playbook-01)
 
+- name: Remove legacy unattended-upgrades override (superseded by 51-)
+  become: true
+  ansible.builtin.file:
+    path: /etc/apt/apt.conf.d/50-dreamseed-unattended
+    state: absent
+
 - name: Configure automatic security updates
   become: true
   ansible.builtin.copy:
-    dest: /etc/apt/apt.conf.d/50-dreamseed-unattended
+    # 51- sorts AFTER the stock 50unattended-upgrades. APT appends list values
+    # across files, so the stock release-pocket origin must be cleared
+    # explicitly (#clear) or it re-enables non-security upgrades.
+    dest: /etc/apt/apt.conf.d/51-dreamseed-unattended
     content: |
+      #clear Unattended-Upgrade::Allowed-Origins;
       Unattended-Upgrade::Allowed-Origins {
         "${distro_id}:${distro_codename}-security";
+        "${distro_id}ESMApps:${distro_codename}-apps-security";
+        "${distro_id}ESM:${distro_codename}-infra-security";
       };
       Unattended-Upgrade::AutoFixInterruptedDpkg "true";
       Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
@@ -280,19 +383,22 @@
     append: true
 
 # Group-write only on MODX-writable paths; core/ PHP stays read-only for www-data.
-- name: Grant www-data group write access on writable paths (files + setgid dirs)
+- name: Grant www-data write access only on runtime-writable paths
   become: true
   ansible.builtin.shell:
     cmd: |
       set -euo pipefail
       _web="{{ web_root }}"
       [ -d "$_web" ] || exit 0
-      for _p in assets uploads core/cache core/logs core/export core/packages core/components; do
+      # Code (core/packages, core/components, manager, connectors, PHP in
+      # assets) stays root-owned and read-only for www-data. Package installs
+      # are an admin action and may chmod temporarily.
+      for _p in assets uploads core/cache core/logs core/export; do
           if [ -d "$_web/$_p" ]; then
               chmod -R g+w "$_web/$_p"
+              find "$_web/$_p" -type d -exec chmod g+s {} +
           fi
       done
-      find "$_web" -type d -exec chmod g+s {} +
     executable: /bin/bash
   changed_when: false
 

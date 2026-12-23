@@ -19,12 +19,16 @@ setup() {
     TF_DIR=""
     EXISTING_IP=""
     SKIP_TERRAFORM=false
+    OFFLINE_MODE=false
+    LAST_IP_CACHE="$BATS_TEST_TMPDIR/last_ips.tsv"
     DESTROY_MODE=false
     PARALLEL_MODE=false
     DRY_RUN=false
     CHECK_MODE=false
     SKIP_DNS=false
 
+    # shellcheck source=/dev/null
+    source "$REPO_ROOT/lib/helpers.sh" # read_target_ip for --offline
     # shellcheck source=/dev/null
     source "$REPO_ROOT/lib/cli.sh"
 }
@@ -41,6 +45,8 @@ resolve_and_report() {
     resolve_target
     printf '%s|%s|%s|%s' "$TF_PROVIDER" "$DEPLOY_DOMAIN" "$TF_WORKSPACE" "$TARGET_PREFIX"
 }
+
+
 
 @test "nginx deploy target is parsed" {
     run parse_and_report dev-hetz -n
@@ -118,4 +124,16 @@ resolve_and_report() {
     run resolve_and_report nope
     [ "$status" -ne 0 ]
     [[ "$output" == *"unknown target 'nope'"* ]]
+}
+
+@test "--offline sets skip-terraform (IP resolved later, in preflight)" {
+    run parse_and_report dev-hetz -n --offline
+    [ "$status" -eq 0 ]
+    [ "$output" = "target=dev-hetz web=nginx destroy=false parallel=false dry=false check=false dns=false ip= skip_tf=true" ]
+}
+
+@test "--offline cannot be combined with destroy" {
+    run parse_and_report prod-hetz -x --offline
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"--offline cannot be combined with --destroy"* ]]
 }

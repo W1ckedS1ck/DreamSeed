@@ -22,6 +22,8 @@ WEB SERVER (required):
 
 OPTIONS:
   -i IP              Skip Terraform, use existing server
+  --offline          Skip Terraform, reuse the last known IP for TARGET.
+                     OWNER-APPROVED LAST RESORT ONLY (Terraform Cloud outage)
   -x, --destroy      Destroy resources
   -p, --parallel     Parallel playbook execution (4 phases)
   -d, --dry-run      Preview only
@@ -48,6 +50,12 @@ parse_args() {
         shopt -s nullglob
         local logs=("$LOG_DIR/${prefix}_"*.log)
         shopt -u nullglob
+        # deploy.sh truncates a fresh log before parsing args: never tail it.
+        local current="$LOG" f
+        [[ "$prefix" == "terraform" ]] && current="$DEPLOY_TF_LOG"
+        local old_logs=()
+        for f in "${logs[@]}"; do [[ "$f" == "$current" ]] || old_logs+=("$f"); done
+        logs=("${old_logs[@]}")
         [[ ${#logs[@]} -eq 0 ]] && {
             echo "No ${prefix} logs found"
             exit 1
@@ -86,6 +94,11 @@ parse_args() {
                 EXISTING_IP="$2"
                 SKIP_TERRAFORM=true
                 shift 2
+                ;;
+            --offline)
+                OFFLINE_MODE=true
+                SKIP_TERRAFORM=true
+                shift
                 ;;
             -x | --destroy)
                 DESTROY_MODE=true
@@ -127,6 +140,10 @@ parse_args() {
     if [[ -z "$WEB_SERVER" && "$DESTROY_MODE" == "false" ]]; then
         echo "Error: web server required (-n/-a)"
         usage
+        exit 1
+    fi
+    if [[ "${OFFLINE_MODE:-false}" == "true" && "$DESTROY_MODE" == "true" ]]; then
+        echo "Error: --offline cannot be combined with --destroy (destroy needs Terraform state)"
         exit 1
     fi
 }
@@ -185,6 +202,14 @@ resolve_target() {
             ;;
     esac
     TF_DIR="$SCRIPT_DIR/terraform/$TF_PROVIDER"
+
+    # --offline IP resolution happens in preflight (lib/preflight.sh) because it
+    # needs the target tokens: Hetzner API -> Cloudflare A record -> local cache.
+    # Nothing here touches Terraform, so a TFC outage cannot desync state.
+    #
+    # LAST-RESORT FALLBACK — use only with the owner's explicit confirmation.
+    # It does not refresh/verify state, so it must never become the normal
+    # deploy path or be used for infrastructure changes.
 }
 
 run_lint() {

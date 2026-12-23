@@ -67,14 +67,14 @@
 # 2. Dry-run a deploy (no changes made)
 ./deploy.sh dev-hetz -n --dry-run
 
-# 3. Deploy a fresh dev server on Hetzner (Nginx)
-./deploy.sh dev-hetz -n
+# 3. Deploy a fresh dev server on Hetzner (Nginx) — via GitHub Actions
+gh workflow run deploy.yml --ref dev -f environment=dev-hetz -f action=deploy -f web_server=nginx
 
-# 4. Destroy it (one confirmation)
-./deploy.sh dev-hetz -x
+# 4. Destroy it (typed confirmation, also via Actions)
+gh workflow run deploy.yml --ref dev -f environment=dev-hetz -f action=destroy -f confirm="destroy dev-hetz"
 ```
 
-> 🛡️ **Production** (`prod` / `prod-hetz`) requires manual confirmation — deploy asks `[y/N]`, destroy requires typing `destroy <target>`. Full reference below in [Deploy Commands](#-deploy-commands).
+> 🛡️ **All real deploys and destroys go through GitHub Actions.** Prod targets (`prod` / `prod-hetz`) additionally wait for the `production` environment approval and require a typed confirmation. Locally, `deploy.sh` is only for lint, dry-run, log tailing and single-playbook debug. Full reference below in [Deploy Commands](#-deploy-commands).
 
 ---
 
@@ -86,7 +86,7 @@
 | Recovery time (RTO) | <5 min (tested `RESTORE_ALL.sh --auto-latest`) |
 | Backup frequency (RPO) | hourly local (5/15, map tiles 3) → hourly Google Drive (10/100, map tiles 3) |
 | Uptime coverage | 28 Grafana alert rules + 6 Better Stack monitors + 6 server cron heartbeats + 1 posture heartbeat → Telegram |
-| CI checks per push | 12 jobs, 11 required for merge (lint → security → validate) |
+| CI checks per push | 13 jobs (11 on PRs + 2 push-only), 11 required for merge (lint → security → validate) |
 | Repo-side posture | 8 checks daily → Telegram, only new/resolved findings |
 | Security | Hardened Ubuntu 24.04 — SSH hardening, 6 fail2ban jails (edge bans via Cloudflare API), sysctl/PAM hardening |
 
@@ -98,7 +98,7 @@
 
 | Layer | Probes / regions | Frequency | Checks | Coverage |
 |-------|------------------|-----------|--------|----------|
-| **Grafana Cloud Synthetic Monitoring** | 5 probes — NorthCalifornia, Ohio, Montreal, **London, Singapore** | every **10 min** | HTTP main, MultiHTTP user-flow, Grafana, SSL | 3 continents (NA · EU · Asia) |
+| **Grafana Cloud Synthetic Monitoring** | 5 probes — NorthCalifornia, Ohio, Montreal, **London, Singapore** | HTTP **10 min** · MultiHTTP/Grafana **30 min** · SSL **60 min** | HTTP main, MultiHTTP user-flow, Grafana, SSL | 3 continents (NA · EU · Asia) |
 | **Better Stack** (external) | 4 regions — EU · US · Asia · Australia | every 3 min (admin 5 min) | Main site (+keyword), admin `/manager/`, Grafana, bot `/bot-health`, product `/catalog/bamboo`, registration | 4 continents |
 | **Grafana on-server** (local) | 127.0.0.1 | 15s scrape / 1m site check | 28 alert rules → Telegram | survives only if server lives |
 | **Better Stack heartbeats** | 6 server cron + 1 posture (GitHub Actions) | 5m – 7d | backup, upload, reports, verify, check-services, posture | dead-man switch |
@@ -117,7 +117,7 @@ I own **everything below the application layer** — provisioning, configuration
 - **Server automation** — 17 idempotent Ansible roles across 9 playbooks (01-base → 02-web → 03-db → 09-pro → 04-security → 05-monitor → 06-backup → 08-promtail → 07-grafana)
 - **Observability** — VictoriaMetrics + Promtail + Grafana stack with 28 alert rules covering system, database, web server, site health, backup, security, and monitoring pipeline → Telegram. Grafana Cloud remote write via vmagent for hosted metrics + Faro RUM for real user monitoring + Loki for centralized logs. External watchdog via Better Stack: 6 HTTP monitors + 6 server cron heartbeats + 1 posture heartbeat → Telegram. All provisioned automatically, no manual setup
 - **Backup & DR** — hourly MariaDB + file backups to Google Drive via rclone, AES-256 encrypted with rclone crypt (`gdrive-crypt:` remote), 5/15 project/DB + 3 map-tiles version rotation, one-command `RESTORE_ALL.sh` for disaster recovery. RTO <5 min, RPO ≤1 hour
-- **CI/CD** — 12 GitHub Actions jobs (11 on PRs, Deploy Check is push-only; 11 required for merge): ShellCheck (+ bats), ansible-lint, Terraform checks (lint+validate+fmt), Checkov, Trivy, gitleaks, actionlint, YAML lint, zizmor, pre-commit, .env parser contract, Deploy Check. Plus deploy, restore-test, drift-detection, rollback, grafana-cloud, health-check, terraform-apply, chatops-deploy, docs, scorecard and github-posture workflows
+- **CI/CD** — 13 GitHub Actions jobs (11 on PRs; Deploy Check and CI Summary are push-only; 11 required for merge): ShellCheck (+ bats), ansible-lint, Terraform checks (lint+validate+fmt), Checkov, Trivy, gitleaks, actionlint, YAML lint, zizmor, pre-commit, .env parser contract, Deploy Check, CI Summary. Plus deploy, restore-test, drift-detection, rollback, grafana-cloud, health-check, terraform-apply, chatops-deploy, docs, scorecard, github-posture and gcp-instance workflows
 - **Security** — SSH hardening, fail2ban with custom MODX admin login filter, Ansible Vault for secrets, Gitleaks on every push, cloud-native firewalls
 - **Production safety** — GitHub `production` environment approval gate on prod deploy/destroy/rollback/terraform-apply; destroy requires typing `destroy <target>` as the workflow confirmation input
 
@@ -134,7 +134,7 @@ I own **everything below the application layer** — provisioning, configuration
 | **Monitoring** | VictoriaMetrics · Grafana · vmagent → Grafana Cloud · Promtail → Loki · Faro RUM (real user monitoring) · Node/Nginx/MySQL/Redis exporters · 28 alert rules → Telegram · Better Stack (6 HTTP monitors + 6 server cron heartbeats + 1 posture heartbeat + status page) |
 | **Backups** | Custom Bash scripts · rclone → Google Drive · versioned retention |
 | **Security** | Fail2ban + custom MODX filter · SSH hardening · Ansible Vault · Gitleaks · Trivy |
-| **CI/CD** | GitHub Actions (12 workflows) · ShellCheck · ruff · bats · ansible-lint · Terraform checks · Checkov · Trivy · gitleaks · actionlint · pre-commit |
+| **CI/CD** | GitHub Actions (13 workflows) · ShellCheck · ruff · bats · ansible-lint · Terraform checks · Checkov · Trivy · gitleaks · actionlint · pre-commit |
 
 ---
 
@@ -200,15 +200,16 @@ DreamSeed/
 │   ├── actions/            # 9 composite actions: setup-* (terraform/ansible/
 │   │   │                   # secrets/env), install-pinned-binary, chatops,
 │   │   │                   # mask-secrets, scrub-log, capture-screenshot
-│   ├── scripts/            # test-restored-server.sh — post-restore verification suite
+│   ├── scripts/            # test-restored-server.sh (post-restore suite), db_content_hash.sh
 │   ├── ISSUE_TEMPLATE/     # bug / feature / docs issue forms
 │   ├── PULL_REQUEST_TEMPLATE.md
-│   └── workflows/          # 12 workflows (see CI/CD section)
+│   └── workflows/          # 13 workflows (see CI/CD section)
 ├── terraform/
 │   ├── aws/                # EC2 + Elastic IP + Security Group
 │   ├── hetzner/            # Cloud server + firewall + primary IP
 │   ├── cloudflare/         # WAF Managed Ruleset + Cache rules (Cloudflare provider)
-│   └── grafana/            # Grafana Cloud dashboards + Synthetic Monitoring
+│   ├── grafana/            # Grafana Cloud dashboards + Synthetic Monitoring
+│   └── gcp/                # Standalone GCP dev stand (Terraform-only, see docs/gcp-sidecar.md)
 ├── ansible/
 │   ├── playbook-01-base.yml       # OS packages, swap, PHP
 │   ├── playbook-02-web.yml        # Nginx/Apache + PHP + SSL
@@ -268,7 +269,7 @@ Grafana dashboards, datasources, **and 28 alert rules** deployed automatically �
 - **Promtail** (`:9080`) — log agent, ships nginx + php-fpm + syslog to Loki (Grafana Cloud)
 - **Faro RUM** — real user monitoring: Core Web Vitals (LCP/CLS/INP), JS errors, sessions by browser/country. Injected via nginx `sub_filter`, proxied through same domain to avoid adblockers
 - **Grafana Cloud dashboards** — 5 community dashboards provisioned via Terraform (Node Exporter 1860, MySQL 7362, Redis 763, Nginx 17452, VictoriaMetrics 10229)
-- **Synthetic Monitoring** — 🌍 **multi-region, every 10 min**: HTTP main from **5 global probes** (US, Canada, Europe, Asia), SSL from 3 probes, plus MultiHTTP user-flow and Grafana endpoint
+- **Synthetic Monitoring** — 🌍 **multi-region**: HTTP main every 10 min from **5 global probes** (US, Canada, Europe, Asia), MultiHTTP user-flow and Grafana endpoint every 30 min, SSL hourly from 3 probes
 
 **External (Better Stack cloud-hosted):**
 
@@ -285,11 +286,11 @@ Grafana dashboards, datasources, **and 28 alert rules** deployed automatically �
 - **Telegram bot** (`telegram-bot.service`) — check `/status` or `/backups` anytime
 - **Alerts:** hourly backup failure → Telegram. No cron for 2h → Grafana alert → Telegram
 
-### 🧪 CI/CD Pipeline — 12 Workflows + Renovate
+### 🧪 CI/CD Pipeline — 13 Workflows + Renovate
 
 | Workflow | Trigger |
 |----------|---------|
-| **CI** — 12 jobs (11 on PRs — Deploy Check is push-only), 11 required | Every PR + push to main/dev |
+| **CI** — 13 jobs (11 on PRs — Deploy Check and CI Summary are push-only), 11 required | Every PR + push to main/dev |
 | **Deploy** — single-click deploy | Manual dispatch (all targets, prod requires approval) |
 | **Restore Test** — full backup/restore drill | Weekly Monday 10:00 UTC + manual |
 | **Drift Detection** — terraform plan on 5 targets | Daily 07:05 UTC |
@@ -301,8 +302,9 @@ Grafana dashboards, datasources, **and 28 alert rules** deployed automatically �
 | **Docs** — Pages site + wiki sync | Push to main + manual |
 | **GitHub Posture** — repo security + ruleset drift → Telegram | Daily 06:17 UTC + manual |
 | **OpenSSF Scorecard** — supply-chain score → SARIF + badge | Weekly Monday 05:37 UTC, on branch-protection change, push to main |
+| **GCP Instance** — Terraform-only dev stand (apply / destroy) | Push to `dev` touching `terraform/gcp/**`, the workflow or `.github/gcp-apply` with `[gcp-apply]` in the HEAD commit message; manual dispatch from `main` |
 
-CI (12 jobs, 11 required for merge): ShellCheck · ansible-lint · **Terraform** (tflint+validate+fmt) · **Checkov** · **Trivy** · **gitleaks** · **actionlint** · YAML lint · zizmor · pre-commit · .env parser contract · Deploy Check (push-only). Dependencies: **Renovate** (auto-PRs).
+CI (13 jobs, 11 required for merge; Deploy Check and CI Summary are push-only): ShellCheck · ansible-lint · **Terraform** (tflint+validate+fmt) · **Checkov** · **Trivy** · **gitleaks** · **actionlint** · YAML lint · zizmor · pre-commit · .env parser contract. Dependencies: **Renovate** (auto-PRs).
 
 **GitHub Posture** is the repo-side twin of the server monitoring: a read-only daily audit of open secret/Dependabot/code-scanning alerts, security switches, ruleset drift against both `ci.yml` and the committed `.github/rulesets/protect-main.json`, and Actions hardening. Telegram receives only **new or resolved** findings (the previous run is cached), so a known backlog does not re-alert every day; the full report always lands in the job summary and as an artifact. See [docs/github-posture.md](docs/github-posture.md).
 
@@ -312,7 +314,7 @@ CI (12 jobs, 11 required for merge): ShellCheck · ansible-lint · **Terraform**
 - **Deploy:** GitHub `production` environment approval gate on every prod run (manual approve step)
 - **Destroy:** typed `destroy <target>` confirmation input + the same approval gate
 - **Rollback:** requires typing `rollback <environment>` (e.g. `rollback prod-hetz`) in the workflow input
-- **Prod infra mutations** (deploy / `terraform apply` / Grafana Cloud / weekly security update) require environment approval in GitHub Actions
+- **Prod infra mutations** (deploy / `terraform apply` / Grafana Cloud) require environment approval in GitHub Actions; the weekly security update runs without the gate by design (it skips while a deploy is in progress)
 - **Terraform Cloud** isolates state files per environment
 - **CI enforces** lint, security scan, secret scan, and terraform validation before any merge
 

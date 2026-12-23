@@ -56,6 +56,17 @@ validate_v6() {
     return 0
 }
 
+# A truncated-but-valid response must never replace the live allowlist: with
+# too few ranges every other Cloudflare edge looks like a client IP.
+validate_count() {
+    local list="$1" min="$2" label="$3" n
+    n=$(grep -c . <<<"$list" || true)
+    ((n >= min)) || {
+        echo "ERROR: only $n $label ranges (expected >= $min) — refusing to overwrite" >&2
+        return 1
+    }
+}
+
 # ==== Selftest (no network/fs access) — ./update_cloudflare_ips.sh --selftest ====
 if [[ "${1:-}" == "--selftest" ]]; then
     pass=0
@@ -80,6 +91,8 @@ if [[ "${1:-}" == "--selftest" ]]; then
     t "v6 garbage" FAIL validate_v6 "2001:db8:zz::/32"
     t "v6 prefix 129" FAIL validate_v6 "2001:db8::/129"
     t "v6 empty" FAIL validate_v6 ""
+    t "count floor ok" PASS validate_count "$(printf 'a\nb\n')" 2 X
+    t "count floor low" FAIL validate_count "a" 2 X
     echo "selftest: $pass passed, $fail failed"
     exit $((fail > 0))
 fi
@@ -95,6 +108,8 @@ V6="$(curl -fsSL --max-time 10 https://www.cloudflare.com/ips-v6)" || {
 
 validate_v4 "$V4"
 validate_v6 "$V6"
+validate_count "$V4" 10 IPv4
+validate_count "$V6" 5 IPv6
 
 NEW=$(mktemp)
 {

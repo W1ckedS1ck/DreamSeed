@@ -91,8 +91,9 @@ jobs:
           # Terraform Cloud's remote runner only uploads terraform/grafana, so run
           # plan/apply on this runner while keeping state in Terraform Cloud.
           WS_NAME="dreamseed-grafana-cloud-${WORKSPACE_INPUT}"
+          # Token via --config, never -H (argv is visible in ps).
           WS_ID=$(curl -sS --fail-with-body \
-            -H "Authorization: Bearer $TF_API_TOKEN" \
+            --config <(printf 'header = "Authorization: Bearer %s"\n' "$TF_API_TOKEN") \
             "https://app.terraform.io/api/v2/organizations/DreamSeed/workspaces/${WS_NAME}" \
             | jq -r '.data.id')
           if [[ -z "$WS_ID" || "$WS_ID" == "null" ]]; then
@@ -100,7 +101,7 @@ jobs:
             exit 1
           fi
           curl -sS --fail-with-body -X PATCH \
-            -H "Authorization: Bearer $TF_API_TOKEN" \
+            --config <(printf 'header = "Authorization: Bearer %s"\n' "$TF_API_TOKEN") \
             -H "Content-Type: application/vnd.api+json" \
             "https://app.terraform.io/api/v2/workspaces/${WS_ID}" \
             -d '{"data":{"type":"workspaces","attributes":{"execution-mode":"local"}}}' \

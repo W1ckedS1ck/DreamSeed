@@ -32,7 +32,18 @@ runs:
         import os
         import sys
 
-        path = sys.argv[1]
+        # One path per line; a directory is walked (all logs, not just some).
+        paths = []
+        for raw in sys.argv[1].splitlines():
+            raw = raw.strip()
+            if not raw:
+                continue
+            if os.path.isdir(raw):
+                for root, _dirs, files in os.walk(raw):
+                    paths.extend(os.path.join(root, f) for f in files)
+            elif os.path.isfile(raw):
+                paths.append(raw)
+
         extras = {
             os.environ[n]
             for n in ("VAULT_PASSWORD", "SSH_PRIVATE_KEY", "RCLONE_CONF_BASE64")
@@ -48,7 +59,7 @@ runs:
             "BETTERUPTIME_API_TOKEN", "BETTERUPTIME_BACKUP_KEY", "BETTERUPTIME_GDRIVE_KEY",
             "BETTERUPTIME_REPORT_DAILY_KEY", "BETTERUPTIME_REPORT_WEEKLY_KEY",
             "BETTERUPTIME_VERIFY_KEY", "BETTERUPTIME_CHECK_SERVICES_KEY",
-            "DEV_GRAFANA_CLOUD_TOKEN", "PROD_GRAFANA_CLOUD_TOKEN",
+            "DEV_GRAFANA_CLOUD_TOKEN", "PROD_GRAFANA_CLOUD_TOKEN", "TF_API_TOKEN",
             "DEV_AWS_ACCESS_KEY", "DEV_AWS_SECRET_KEY", "PROD_ACCESS_KEY", "PROD_SECRET_KEY",
             "UBUNTU_PRO_TOKEN", "RCLONE_CRYPT_PASSWORD",
             "GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_REFRESH_TOKEN",
@@ -70,11 +81,15 @@ runs:
             if key in SECRET_KEYS and len(value) >= 8:
                 vals.add(value)
 
-        try:
-            data = open(path).read()
-        except FileNotFoundError:
-            raise SystemExit(0)
-        for v in vals:
-            data = data.replace(v, "***")
-        open(path, "w").write(data)
+        for path in paths:
+            try:
+                data = open(path, errors="replace").read()
+            except OSError:
+                continue
+            for v in vals:
+                data = data.replace(v, "***")
+            try:
+                open(path, "w").write(data)
+            except OSError:
+                pass
         PY

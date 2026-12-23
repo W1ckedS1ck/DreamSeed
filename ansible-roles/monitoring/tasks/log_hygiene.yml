@@ -27,3 +27,8 @@
     mode: "0644"
   become: true
   notify: Restart rsyslog
+
+- name: Validate rsyslog configuration
+  become: true
+  ansible.builtin.command: rsyslogd -N1
+  changed_when: false

@@ -1,4 +1,8 @@
 <VirtualHost *:80>
+    ServerName {{ domain }}
+{% if www_redirect_enabled | bool %}
+    ServerAlias {{ www_domain }}
+{% endif %}
     DocumentRoot {{ web_root }}
 
     # Allow server-status for Apache Exporter - BEFORE rewrite

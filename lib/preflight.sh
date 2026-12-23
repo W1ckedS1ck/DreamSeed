@@ -33,13 +33,54 @@ check_prerequisites() {
         command -v "$ANSIBLE_PLAYBOOK" &>/dev/null || missing+=("ansible-playbook")
         command -v ansible-vault &>/dev/null || missing+=("ansible-vault")
     }
-    command -v "$TERRAFORM" &>/dev/null || missing+=("terraform")
+    # Terraform is only required when it will actually run. `--offline` / `-i`
+    # deploys are Ansible-only and must survive a Terraform CLI or TFC outage.
+    # Destroy always needs it (it drives `terraform destroy`).
+    if [[ "$SKIP_TERRAFORM" == "false" || "$DESTROY_MODE" == "true" ]]; then
+        command -v "$TERRAFORM" &>/dev/null || missing+=("terraform")
+    fi
     command -v ssh &>/dev/null || missing+=("ssh")
     command -v ssh-keygen &>/dev/null || missing+=("ssh-keygen")
     if [[ ${#missing[@]} -gt 0 ]]; then
         echo "Missing: ${missing[*]}"
         exit 1
     fi
+}
+
+# --offline: pick the server IP from live sources rather than trusting the
+# local cache alone. Precedence: explicit -i (already set) > Hetzner API >
+# Cloudflare origin A record > last successful deploy. A stale cache is
+# corrected and reported instead of sending Ansible to the wrong box.
+resolve_offline_ip() {
+    [[ "${OFFLINE_MODE:-false}" == "true" ]] || return 0
+    [[ -z "$EXISTING_IP" ]] || return 0
+
+    local api="" dns="" cached="" chosen="" candidate
+    if [[ "$TF_PROVIDER" == "hetzner" ]]; then
+        api=$(hcloud_server_ip "${HETZNER_SERVER_NAME:-dreamseed-$TARGET}" 2>/dev/null || true)
+    fi
+    dns=$(cf_a_record_ip "$DEPLOY_DOMAIN" 2>/dev/null || true)
+    cached=$(read_target_ip "$TARGET" 2>/dev/null || true)
+
+    for candidate in "$api" "$dns" "$cached"; do
+        if [[ -n "$candidate" ]]; then
+            chosen="$candidate"
+            break
+        fi
+    done
+    if [[ -z "$chosen" ]]; then
+        echo "Error: --offline could not determine an IP for '$TARGET'."
+        echo "  Tried: Hetzner API, Cloudflare A record ($DEPLOY_DOMAIN), local cache."
+        echo "  Pass -i <IP> explicitly."
+        exit 1
+    fi
+    if [[ -n "$cached" && "$cached" != "$chosen" ]]; then
+        echo "  ⚠ Offline cache is stale ($cached), live IP is $chosen — using $chosen"
+    fi
+    EXISTING_IP="$chosen"
+    save_target_ip "$chosen" "$DEPLOY_DOMAIN"
+    echo "  ⚠ Offline mode: using last known IP $EXISTING_IP for $TARGET (Terraform skipped)"
+    echo "    LAST RESORT — owner approval required; state is not refreshed or verified."
 }
 
 preflight_checks() {
@@ -70,7 +111,9 @@ preflight_checks() {
 
     # Prod: full setup only when keys are missing; otherwise reconcile heartbeat
     # period/grace every deploy so drift can't silently weaken the dead-man switch.
-    if [[ "$TARGET" =~ ^prod && -n "${BETTERUPTIME_API_TOKEN:-}" ]]; then
+    # Never in check/dry-run: those modes must not mutate anything.
+    if [[ "$TARGET" =~ ^prod && -n "${BETTERUPTIME_API_TOKEN:-}" &&
+        "$DESTROY_MODE" == "false" && "$CHECK_MODE" == "false" && "$DRY_RUN" == "false" ]]; then
         if [[ -z "${BETTERUPTIME_BACKUP_KEY:-}" ]]; then
             if bash "$SCRIPT_DIR/scripts/setup_betteruptime.sh" --write-env; then
                 resolve_env_file "$ENV_FILE"
@@ -87,6 +130,10 @@ preflight_checks() {
     fi
 
     apply_target_vars
+
+    # Resolve --offline IPs only after target tokens are loaded (Hetzner API /
+    # Cloudflare). No-op unless --offline was requested.
+    resolve_offline_ip
 
     # DNS token is mandatory for a real deploy — update_cloudflare_dns would
     # otherwise skip silently and report success with a stale record.

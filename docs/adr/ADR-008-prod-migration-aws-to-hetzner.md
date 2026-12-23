@@ -47,8 +47,8 @@ On 2026-08-21 the production environment was migrated to Hetzner:
   see ADR-002 for the explicit decision).
 - Dev-hetz → prod-hetz backup pipeline is now uniform: same `rclone lsf`
   listing, same `gdrive-crypt` remote, same restore flow. Dev restores
-  prod backups by design (no separate dev pipeline — see
-  `ansible/group_vars/all.yml` comments).
+  prod backups by design (see ADR-015: the dev pipeline mirrors prod, but dev
+  artifacts are never consumed for recovery).
 - The AWS prod credentials (`PROD_AWS_*`) live in GitHub Secrets only
   for the legacy `prod` AWS workspace and are never read by the
   `prod-hetz` deploy path. The dormant AWS root serves as a documented

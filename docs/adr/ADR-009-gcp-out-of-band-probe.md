@@ -1,6 +1,6 @@
 # ADR-009: A third provider for out-of-band probing and DR rehearsal
 
-- **Status:** Accepted
+- **Status:** Accepted — amended 2026-12-07 (restore claim aligned with the operating procedure)
 - **Date:** 2026-12-02
 
 ## Context
@@ -33,10 +33,12 @@ idle VM.
    only when the request succeeds. No new alerting vendor, no new dashboard:
    a missing ping is the same alert we already trust, but the measurement
    now originates outside Cloudflare and Hetzner.
-2. **Third-provider DR rehearsal.** Once a quarter the latest backup is
-   restored on this box with `RESTORE_ALL.sh` and asserted with
-   `check_services.sh`. That is the only place where "restore onto a
-   different provider" is ever executed.
+2. **Third-provider restore capability, verified once.** The stand runs the same real playbooks,
+   but the routine procedure runs `playbook-03-db.yml` with `--skip-tags restore` so production
+   project files and DB dumps are **not** copied into a third account. A restore onto another
+   provider was executed **once, on 2026-12-02**, as a verification (see below) — it is not a
+   quarterly or otherwise scheduled rehearsal. The weekly Hetzner drill (ADR-006) remains the
+   recurring rehearsal.
 
 It is deliberately **not** an environment:
 
@@ -64,6 +66,9 @@ a key into Terraform state.
   nothing depends on this machine for a restore.
 - The probe reuses Better Stack, so there is no second paging path to keep
   in sync.
+- No production data is routinely staged on GCP: the one-off 2026-12-02 restore proved the path
+  works, and the standing procedure deliberately skips that tag. A future rehearsal is an explicit
+  decision, not an automatic calendar event.
 
 ## Verification (2026-12-02)
 

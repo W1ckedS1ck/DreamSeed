@@ -31,37 +31,48 @@
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
-            "context": "ShellCheck"
+            "context": "ShellCheck",
+            "integration_id": 15368
           },
           {
-            "context": "Ansible Lint"
+            "context": "Ansible Lint",
+            "integration_id": 15368
           },
           {
-            "context": "Terraform Lint + Validate"
+            "context": "Terraform Lint + Validate",
+            "integration_id": 15368
           },
           {
-            "context": "IaC Compliance (Checkov)"
+            "context": "IaC Compliance (Checkov)",
+            "integration_id": 15368
           },
           {
-            "context": "Terraform Security"
+            "context": "Terraform Security",
+            "integration_id": 15368
           },
           {
-            "context": "Secret Scan"
+            "context": "Secret Scan",
+            "integration_id": 15368
           },
           {
-            "context": "GitHub Actions Lint"
+            "context": "GitHub Actions Lint",
+            "integration_id": 15368
           },
           {
-            "context": "Pre-commit"
+            "context": "Pre-commit",
+            "integration_id": 15368
           },
           {
-            "context": "YAML Lint"
+            "context": "YAML Lint",
+            "integration_id": 15368
           },
           {
-            "context": ".env Parser Contract"
+            "context": ".env Parser Contract",
+            "integration_id": 15368
           },
           {
-            "context": "GitHub Actions Security"
+            "context": "GitHub Actions Security",
+            "integration_id": 15368
           }
         ],
         "strict_required_status_checks_policy": true

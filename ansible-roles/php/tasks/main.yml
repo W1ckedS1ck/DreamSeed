@@ -27,6 +27,12 @@
     mode: "0644"
   notify: Restart PHP-FPM
 
+# Must pass before the reload handler runs: a broken ini keeps the old config.
+- name: Validate PHP-FPM configuration
+  become: true
+  ansible.builtin.command: "php-fpm{{ php_version }} -t"
+  changed_when: false
+
 - name: Flush handlers
   ansible.builtin.meta: flush_handlers
 
@@ -128,10 +134,10 @@
   ansible.builtin.shell:
     cmd: |
       set -o pipefail
-      mkdir -p /tmp/modx-cache-backup
+      mkdir -p /run/dreamseed/modx-cache-backup
       if [ -d "{{ web_root }}/core/cache" ] && [ "$(ls -A "{{ web_root }}/core/cache" 2>/dev/null)" ]; then
-        cp -a "{{ web_root }}/core/cache/." /tmp/modx-cache-backup/
-        chown -R www-data:www-data /tmp/modx-cache-backup/
+        cp -a "{{ web_root }}/core/cache/." /run/dreamseed/modx-cache-backup/
+        chown -R www-data:www-data /run/dreamseed/modx-cache-backup/
       fi
     executable: /bin/bash
   changed_when: false
@@ -146,6 +152,8 @@
   become: true
   ansible.builtin.lineinfile:
     path: /etc/fstab
+    # Without regexp a size change appends a second line for the same mount.
+    regexp: "^tmpfs {{ web_root }}/core/cache "
     line: "tmpfs {{ web_root }}/core/cache tmpfs size={{ modx_cache_tmpfs_size }},mode=0755,uid=33,gid=33,nofail 0 0"
     state: present
 
@@ -163,7 +171,7 @@
 - name: Restore cache from backup onto tmpfs
   become: true
   ansible.builtin.copy:
-    src: /tmp/modx-cache-backup/
+    src: /run/dreamseed/modx-cache-backup/
     dest: "{{ web_root }}/core/cache/"
     remote_src: true
     owner: www-data
@@ -176,7 +184,7 @@
 - name: Cleanup cache backup
   become: true
   ansible.builtin.file:
-    path: /tmp/modx-cache-backup
+    path: /run/dreamseed/modx-cache-backup
     state: absent
   when:
     - _cache_fs.stdout | trim != "tmpfs"

@@ -18,7 +18,13 @@ acquire_lock() {
         }
     else
         # No silent degradation: without flock two same-provider deploys race.
-        echo "WARNING: flock not available — deploy lock disabled (${TF_PROVIDER:?})" >&2
+        # Dry-run/check may proceed; a real deploy must not.
+        if [[ "$DRY_RUN" == "true" || "$CHECK_MODE" == "true" ]]; then
+            echo "WARNING: flock not available — deploy lock disabled (dry-run/check only)" >&2
+        else
+            echo "Error: flock not available and this is a real deploy. Install flock (brew install flock) or run via GitHub Actions." >&2
+            exit 1
+        fi
     fi
 }
 
