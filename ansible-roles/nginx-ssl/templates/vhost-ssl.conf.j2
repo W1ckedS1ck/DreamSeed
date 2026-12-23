@@ -200,14 +200,12 @@ server {
         add_header Cache-Control "no-store, no-cache, must-revalidate" always;
     }
 
-    # PHP never executes from upload/media dirs (webshell defense). The
-    # miniShop2 payment callbacks are the documented exception. /core is
-    # already fully denied by `location ^~ /core`.
-    location ~* ^/(assets|uploads)/.*\.php$ {
-        if ($uri !~* ^/assets/components/minishop2/payment/) {
-            return 403;
-        }
-        include /etc/nginx/snippets/ds-fastcgi-php.conf;
+    # Uploaded/media paths must never execute PHP (webshell defense).
+    # /assets/components/ is the MODX convention for component endpoints
+    # (chat, map, miniShop2, payment, hybridauth) and stays executable; /core
+    # is already fully denied by `location ^~ /core`.
+    location ~* ^/(uploads|assets/(?!(components)/)).*\.php$ {
+        return 403;
     }
 
     {% include 'php_fastcgi.conf.j2' %}
