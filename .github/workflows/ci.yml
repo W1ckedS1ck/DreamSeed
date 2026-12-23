@@ -275,7 +275,10 @@ jobs:
       - name: Init tflint plugins
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: tflint --init --config .tflint.hcl 2>/dev/null || true
+        # Warm the plugin cache once for the TFLint pre-commit hook. Keep
+        # stderr and fail on error: a swallowed failure only resurfaces later
+        # as a misleading "plugin not found" inside the hook.
+        run: tflint --init --config .tflint.hcl
       - name: Run pre-commit hooks (changed files only)
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -334,10 +337,6 @@ jobs:
           persist-credentials: false
       - name: 🚀 Start
         run: echo "env-contract started at $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
-      - name: Run parser contract + differential fuzz
-        run: |
-          bash scripts/check_env_contract.sh
-          python3 tests/env/fuzz_env_parsers.py
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -350,6 +349,13 @@ jobs:
           cache-dependency-glob: ci/requirements.txt
       - name: Install unit test dependencies
         run: uv pip install --system --require-hashes -r ci/requirements.txt
+      # After the pinned Python and deps: the fuzz driver runs under python3
+      # and shells out to the bash parsers, so it must use the same interpreter
+      # as the unit tests below.
+      - name: Run parser contract + differential fuzz
+        run: |
+          bash scripts/check_env_contract.sh
+          python3 tests/env/fuzz_env_parsers.py
       # The job name stays ".env Parser Contract": it is a REQUIRED status check on Protect Main, and
       # check_required_checks.py compares job NAMES. Types and coverage ride along here instead of a
       # new job, so branch protection needs no change.
@@ -476,7 +482,7 @@ jobs:
               (names.get(job, job), info.get("result", "unknown"))
               for job, info in needs.items()
           )
-          failed = [name for name, result in rows if result == "failure"]
+          failed = [name for name, result in rows if result not in ("success", "skipped")]
 
           print("## ⚡ CI Summary\n")
           print(f"`{ref}` · `{sha[:7]}` · [workflow run]({url})\n")
@@ -486,6 +492,7 @@ jobs:
               print(f"| {icon.get(result, '❔')} {name} | {result} |")
           print()
           print("❌ **CI failed**" if failed else "✅ **All checks passed**")
-          # A required check must not be green when a dependency failed.
+          # A required check must not be green when a dependency failed,
+          # was cancelled or timed out.
           sys.exit(1 if failed else 0)
           PY

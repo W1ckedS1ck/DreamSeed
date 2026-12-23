@@ -1,9 +1,11 @@
 ; Managed by Ansible
+; The opcache extension itself is loaded by the distro's 10-opcache.ini
+; (zend_extension=opcache.so) — loading it again here only logs
+; "already loaded" on every FPM start. This file carries settings only.
 ; validate_timestamps=1: this is a MUTABLE server — the developer edits
 ; PHP/templates via SFTP and AI agents over SSH, outside deploys. Edits become
 ; visible within revalidate_freq (5s) with no manual step. Deploys restart FPM
 ; anyway, which guarantees invalidation for shipped code.
-zend_extension=opcache
 opcache.enable=1
 opcache.enable_cli=0
 opcache.memory_consumption={{ opcache_memory_consumption | default(128) }}

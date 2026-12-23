@@ -28,7 +28,9 @@ SEED = 20261018
 CASES = 80
 
 KEYS = [f"EC_FZ_{i:02d}" for i in range(1, 13)]
-PLAIN = "abcdefghijklmnopqrstuvwxyz0123456789._/-"
+# "&" is included on purpose: bash >= 5.2 patsub_replacement treats it
+# specially in unquoted ${var//pat/repl} replacements.
+PLAIN = "abcdefghijklmnopqrstuvwxyz0123456789._/-&"
 COMMENT = "abcXYZ 0123"
 
 
@@ -38,6 +40,23 @@ def _token(rng: random.Random, alphabet: str, lo: int = 1, hi: int = 8) -> str:
 
 def _comment(rng: random.Random) -> str:
     return "# " + _token(rng, COMMENT, 1, 12)
+
+
+def _cont_line(rng: random.Random) -> str:
+    """A continuation line that looks like a blank line, a comment or an
+    "export " prefix. Inside quotes they are literal content in bash."""
+    kind = rng.randrange(4)
+    if kind == 0:
+        return ""
+    if kind == 1:
+        return "# " + _token(rng, COMMENT)
+    if kind == 2:
+        return "export " + _token(rng, PLAIN)
+    return _token(rng, PLAIN + " ", 1, 10)
+
+
+def _multiline_body(rng: random.Random) -> list[str]:
+    return [_token(rng, PLAIN)] + [_cont_line(rng) for _ in range(rng.randint(1, 3))]
 
 
 def _value(rng: random.Random, refable: list[str]) -> tuple[str, bool]:
@@ -58,9 +77,9 @@ def _value(rng: random.Random, refable: list[str]) -> tuple[str, bool]:
         # Single-quoted: $ and # are literal.
         return f"'{_token(rng, PLAIN + ' $#', 1, 12)}'", True
     if kind == 5:
-        return f'"{_token(rng, PLAIN)}\n{_token(rng, PLAIN + " ", 1, 10)}"', False
+        return '"' + "\n".join(_multiline_body(rng)) + '"', False
     if kind == 6:
-        return f"'{_token(rng, PLAIN)}\n{_token(rng, PLAIN)}' {_comment(rng)}", False
+        return "'" + "\n".join(_multiline_body(rng)) + "' " + _comment(rng), False
     return "", True
 
 

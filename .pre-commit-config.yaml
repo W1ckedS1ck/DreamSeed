@@ -50,31 +50,31 @@ repos:
     hooks:
       - id: terraform-docs-aws
         name: terraform-docs (aws)
-        entry: bash -c "command -v terraform-docs >/dev/null 2>&1 && cd terraform/aws && terraform-docs markdown table --output-file README.md . || echo 'skip (unavailable)'"
+        entry: bash -c "if command -v terraform-docs >/dev/null 2>&1; then cd terraform/aws && terraform-docs markdown table --output-file README.md .; else echo 'skip (unavailable)'; fi"
         language: system
         files: ^terraform/aws/(.*\.tf|\.terraform\.lock\.hcl)$
         pass_filenames: false
       - id: terraform-docs-hetzner
         name: terraform-docs (hetzner)
-        entry: bash -c "command -v terraform-docs >/dev/null 2>&1 && cd terraform/hetzner && terraform-docs markdown table --output-file README.md . || echo 'skip (unavailable)'"
+        entry: bash -c "if command -v terraform-docs >/dev/null 2>&1; then cd terraform/hetzner && terraform-docs markdown table --output-file README.md .; else echo 'skip (unavailable)'; fi"
         language: system
         files: ^terraform/hetzner/(.*\.tf|\.terraform\.lock\.hcl)$
         pass_filenames: false
       - id: terraform-docs-grafana
         name: terraform-docs (grafana)
-        entry: bash -c "command -v terraform-docs >/dev/null 2>&1 && cd terraform/grafana && terraform-docs markdown table --output-file README.md . || echo 'skip (unavailable)'"
+        entry: bash -c "if command -v terraform-docs >/dev/null 2>&1; then cd terraform/grafana && terraform-docs markdown table --output-file README.md .; else echo 'skip (unavailable)'; fi"
         language: system
         files: ^terraform/grafana/(.*\.tf|\.terraform\.lock\.hcl)$
         pass_filenames: false
       - id: terraform-docs-cloudflare
         name: terraform-docs (cloudflare)
-        entry: bash -c "command -v terraform-docs >/dev/null 2>&1 && cd terraform/cloudflare && terraform-docs markdown table --output-file README.md . || echo 'skip (unavailable)'"
+        entry: bash -c "if command -v terraform-docs >/dev/null 2>&1; then cd terraform/cloudflare && terraform-docs markdown table --output-file README.md .; else echo 'skip (unavailable)'; fi"
         language: system
         files: ^terraform/cloudflare/(.*\.tf|\.terraform\.lock\.hcl)$
         pass_filenames: false
       - id: terraform-docs-gcp
         name: terraform-docs (gcp)
-        entry: bash -c "command -v terraform-docs >/dev/null 2>&1 && cd terraform/gcp && terraform-docs markdown table --output-file README.md . || echo 'skip (unavailable)'"
+        entry: bash -c "if command -v terraform-docs >/dev/null 2>&1; then cd terraform/gcp && terraform-docs markdown table --output-file README.md .; else echo 'skip (unavailable)'; fi"
         language: system
         files: ^terraform/gcp/(.*\.tf|\.terraform\.lock\.hcl)$
         pass_filenames: false

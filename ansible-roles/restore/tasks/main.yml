@@ -65,6 +65,10 @@
 
     - name: Download project backup to EBS cache
       become: true
+      # Run as the owner of rclone.conf: an OAuth token refresh rewrites the
+      # file (0600), and a root-run rclone would leave it root-owned, breaking
+      # the ubuntu-run rclone in backups/cron on the next deploy.
+      become_user: ubuntu
       ansible.builtin.shell:
         cmd: |
           set -o pipefail
@@ -101,7 +105,7 @@
       become: true
       ansible.builtin.shell:
         cmd: |
-          set -o pipefail
+          set -euo pipefail
           _archive="/home/ubuntu/backups/.restore_cache/{{ restore_latest_project.stdout | trim }}"
           _web="{{ web_root }}"
           _bak="${_web}.bak.$$"
@@ -113,8 +117,14 @@
           mv "$_web" "$_bak" 2>/dev/null || true
           mkdir -p "$_web"
           if ! tar -xzf "$_archive" -C "$(dirname "$_web")"; then
-            mv "$_bak"/* "$_web" 2>/dev/null || true
-            rm -rf "$_bak" 2>/dev/null || true
+            # Roll back by renaming the old tree into place (atomic, keeps
+            # dotfiles). Delete _bak only if that rollback actually succeeded;
+            # on failure the old site stays at _bak for manual recovery.
+            if rm -rf "$_web" && mv "$_bak" "$_web"; then
+              echo "Extraction failed — rolled back old site" >&2
+            else
+              echo "Extraction failed AND rollback failed — old site kept at $_bak" >&2
+            fi
             exit 1
           fi
           # Remount the cache tmpfs. mount -a reads the fstab entry; fall back
@@ -186,6 +196,7 @@
 
     - name: Download tiles backup to EBS cache
       become: true
+      become_user: ubuntu  # keep rclone.conf ubuntu-owned (see project download)
       ansible.builtin.shell:
         cmd: |
           set -o pipefail
@@ -358,6 +369,7 @@
 
     - name: Download DB backup to EBS cache
       become: true
+      become_user: ubuntu  # keep rclone.conf ubuntu-owned (see project download)
       ansible.builtin.shell:
         cmd: |
           set -o pipefail

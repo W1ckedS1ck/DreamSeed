@@ -23,6 +23,7 @@ import contextlib
 import html
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -111,6 +112,15 @@ class Report:
         )
 
 
+def _next_link(header: str | None) -> str | None:
+    """The rel="next" URL from a GitHub Link header, if there is one."""
+    for part in (header or "").split(","):
+        match = re.search(r'<([^>]+)>\s*;\s*rel="next"', part)
+        if match:
+            return match.group(1)
+    return None
+
+
 class GitHub:
     """Tiny GitHub REST client with token, fallback-token and anonymous modes."""
 
@@ -128,24 +138,46 @@ class GitHub:
         self.timeout = timeout
 
     def get(self, path_or_url: str) -> tuple[int, object | None]:
+        """GET a GitHub endpoint; list responses are read across all pages."""
         url = path_or_url if path_or_url.startswith("http") else API + path_or_url
+        status, data, link = self._get_page(url)
+        if status != 200 or not isinstance(data, list):
+            return status, data
+        items = list(data)
+        next_url = _next_link(link)
+        seen = {url}
+        while next_url and next_url not in seen:
+            seen.add(next_url)
+            status, data, link = self._get_page(next_url)
+            if status != 200 or not isinstance(data, list):
+                # No partial list: a short one would silently undercount
+                # alerts, which is the bug pagination exists to prevent.
+                return status, None
+            items.extend(data)
+            next_url = _next_link(link)
+        return 200, items
+
+    def _get_page(self, url: str) -> tuple[int, object | None, str | None]:
+        """One page, with the primary-token → fallback → anonymous policy."""
         status: int = 0
         data: object | None = None
+        link: str | None = None
         for token in [*self.tokens, None]:
-            status, data = self._request(url, token)
+            status, data, link = self._request(url, token)
             if status == 200:
-                return status, data
+                return status, data, link
             if status not in (401, 403, 404):
-                return status, data
-        return status, data
+                return status, data, link
+        return status, data, link
 
     def get_public(self, url: str) -> tuple[int, object | None]:
         """Fetch a non-GitHub API (Scorecard) without GitHub headers or token."""
-        return self._request(url, None, github=False)
+        status, data, _ = self._request(url, None, github=False)
+        return status, data
 
     def _request(
         self, url: str, token: str | None, github: bool = True
-    ) -> tuple[int, object | None]:
+    ) -> tuple[int, object | None, str | None]:
         headers = {"User-Agent": "dreamseed-github-posture"}
         if github:
             headers["Accept"] = "application/vnd.github+json"
@@ -158,14 +190,22 @@ class GitHub:
             req.add_header("Authorization", f"Bearer {token}")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return resp.status, json.load(resp)
+                status = resp.status
+                link = resp.headers.get("Link") if github else None
+                try:
+                    return status, json.load(resp), link
+                except ValueError:
+                    # HTTP 200 with a non-JSON body (proxy page, truncated
+                    # response): degrade like any other unreadable source
+                    # instead of aborting the whole audit.
+                    return status, None, link
         except urllib.error.HTTPError as exc:
             body: object | None = None
             with contextlib.suppress(ValueError, OSError):
                 body = json.load(exc)
-            return exc.code, body
+            return exc.code, body, None
         except (urllib.error.URLError, TimeoutError, OSError):
-            return 0, None
+            return 0, None, None
 
 
 def _severity(value: object) -> str:
@@ -202,7 +242,6 @@ def check_secret_scanning(
         return "skipped", [], [f"secret scanning alerts unreadable (HTTP {status})"]
 
     findings: list[Finding] = []
-    notes: list[str] = []
     statuses = _group(alerts, "secret_type_display_name")
     for secret_type, group in sorted(statuses.items()):
         findings.append(
@@ -216,9 +255,33 @@ def check_secret_scanning(
                 key=f"secret:{secret_type}",
             )
         )
-    if len(alerts) == PER_PAGE:
-        notes.append("secret scanning returned a full page — more alerts may exist")
-    return _status_for(findings), findings, notes
+    return _status_for(findings), findings, []
+
+
+def _check_dependabot_switch(
+    github: GitHub, repo: str
+) -> tuple[str, list[Finding], list[str]]:
+    """GET /vulnerability-alerts: 204 = enabled, 404 = disabled, 403 = unknown."""
+    status, _ = github.get(f"/repos/{repo}/vulnerability-alerts")
+    if status == 204:
+        # The switch is on, so the alerts 404 was a token/permission problem.
+        return "skipped", [], ["Dependabot alerts unreadable (HTTP 404)"]
+    if status == 404:
+        finding = Finding(
+            check="dependabot",
+            severity="high",
+            title="Dependabot vulnerability alerts are disabled",
+            detail="Enable Dependabot alerts in Settings -> Code security, "
+            "otherwise vulnerable dependencies stay invisible.",
+            url=f"https://github.com/{repo}/settings/security_analysis",
+            key="dependabot:disabled",
+        )
+        return "fail", [finding], []
+    return (
+        "skipped",
+        [],
+        [f"Dependabot vulnerability alerts unreadable (HTTP {status})"],
+    )
 
 
 def check_dependabot(github: GitHub, repo: str) -> tuple[str, list[Finding], list[str]]:
@@ -242,6 +305,10 @@ def check_dependabot(github: GitHub, repo: str) -> tuple[str, list[Finding], lis
             token_findings,
             ["Dependabot alerts unreadable (HTTP 403)"],
         )
+    if status == 404:
+        # A 404 usually means the Dependabot alerts switch is off. Audit the
+        # switch instead of quietly skipping the check.
+        return _check_dependabot_switch(github, repo)
     if status != 200 or not isinstance(alerts, list):
         return "skipped", [], [f"Dependabot alerts unreadable (HTTP {status})"]
 
@@ -449,7 +516,13 @@ def load_expected_ruleset(path: str) -> dict:
 
 def check_ruleset_drift(detail: dict, expected: dict, url: str) -> list[Finding]:
     live = ruleset_snapshot(detail)
-    changed = sorted(k for k in live if live[k] != expected.get(k))
+    # Both sides: a key deleted from the live API must drift too, not only
+    # a key whose value changed.
+    changed = sorted(
+        key
+        for key in live.keys() | expected.keys()
+        if key not in live or key not in expected or live[key] != expected[key]
+    )
     if not changed:
         return []
     return [
@@ -935,7 +1008,23 @@ def render_telegram(
         if resolved:
             lines.append("")
     else:
-        lines += [f"✅ <b>All clear</b> · {len(resolved)} resolved", ""]
+        open_count = report.total
+        not_green = sum(1 for state in report.checks.values() if state != "ok")
+        if open_count or not_green:
+            details = []
+            if open_count:
+                noun = "finding" if open_count == 1 else "findings"
+                details.append(f"{open_count} open {noun}")
+            if not_green:
+                details.append(f"{not_green} check(s) not green")
+            lines += [
+                "ℹ️ <b>No new findings</b> · "
+                + " · ".join(details)
+                + f" · ✅ {len(resolved)} resolved",
+                "",
+            ]
+        else:
+            lines += [f"✅ <b>All clear</b> · {len(resolved)} resolved", ""]
 
     if resolved:
         lines.append(f"✅ <b>Resolved</b> ({len(resolved)})")
@@ -1021,6 +1110,13 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError, TypeError) as exc:
             config_errors.append(("config:ruleset-file", f"{ruleset_path}: {exc}"))
 
+    baseline: dict[str, str] = {}
+    if args.baseline:
+        try:
+            baseline = load_baseline(args.baseline)
+        except ValueError as exc:
+            config_errors.append(("config:baseline", str(exc)))
+
     report = collect(
         args.repo,
         GitHub(
@@ -1034,7 +1130,6 @@ def main(argv: list[str] | None = None) -> int:
         config_errors=config_errors,
     )
 
-    baseline = load_baseline(args.baseline) if args.baseline else {}
     if args.telegram_on == "never":
         new_findings: list[Finding] = []
         resolved: list[str] = []

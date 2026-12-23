@@ -17,6 +17,11 @@ DOMAIN="${DOMAIN:-unknown}"
 # alert AND the Better Stack heartbeat ping, so manual/audit runs neither page
 # nor disturb the dead-man switch. The exit code still reflects the real result.
 NO_ALERT="${VERIFY_NO_ALERT:-false}"
+# The header documents VERIFY_NO_ALERT=1 while the checks below compare against
+# "true" — normalize once so both spellings work.
+if [[ "$NO_ALERT" == "1" ]]; then
+    NO_ALERT=true
+fi
 for arg in "$@"; do
     case "$arg" in
     --no-alert) NO_ALERT=true ;;

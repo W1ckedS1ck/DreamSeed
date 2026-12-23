@@ -32,7 +32,10 @@ db_min_tables: 100
 # ==== PHP ====
 # HARD LOCK: MODX 2.x is incompatible with PHP > 8.3. Never bump (renovate rule + deploy/lint guards enforce).
 
-php_version: "{{ lookup('env', 'PHP_VERSION') | default('8.3.38', true) }}" # renovate: depName=php
+# Normalized to major.minor here as well: every consumer uses apt paths like
+# /etc/php/8.3, so a full patch version (8.3.38) would break them. The literal
+# stays full for Renovate; the custom manager still matches it.
+php_version: "{{ (lookup('env', 'PHP_VERSION') | default('8.3.38', true)).split('.')[:2] | join('.') }}" # renovate: depName=php
 
 # ==== Redis ====
 

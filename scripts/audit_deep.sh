@@ -316,7 +316,9 @@ _opcache_files=$(php -i 2>/dev/null | grep 'opcache.max_accelerated_files' | hea
 echo "    Opcache: enabled=$_opcache_enabled mem=${_opcache_mem}MB files=$_opcache_files"
 
 # FPM session handler (check pool config — php-fpm -i ignores php_value overrides)
-_fpm_save_handler=$(grep -r 'session.save_handler' /etc/php/*/fpm/pool.d/ 2>/dev/null | grep 'php_value' | awk -F'=' '{print $2}' | tr -d ' ' | head -1)
+# `|| true`: no pool override / no pool dir leaves the var empty (warned below)
+# instead of aborting the audit under set -e + pipefail.
+_fpm_save_handler=$(grep -r 'session.save_handler' /etc/php/*/fpm/pool.d/ 2>/dev/null | grep 'php_value' | awk -F'=' '{print $2}' | tr -d ' ' | head -1 || true)
 if [[ "$_fpm_save_handler" == "redis" ]]; then
     ok "FPM session handler: redis (pool override)" "fpm_session_redis"
 elif [ -n "$(redis-cli --scan --pattern 'PHPREDIS_*' 2>/dev/null | head -1)" ]; then
@@ -349,8 +351,9 @@ else
 fi
 
 _db_size=$(mysql -N -e "SELECT ROUND(SUM(data_length+index_length)/1024/1024,2) FROM information_schema.tables WHERE table_schema='${_db_name}';" 2>/dev/null || true)
-_innodb_buf=$(mysql -N -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size'" 2>/dev/null | awk '{printf "%.0f MB", $2/1024/1024}')
-_slow_q=$(mysql -N -e "SHOW GLOBAL STATUS LIKE 'Slow_queries'" 2>/dev/null | awk '{print $2}')
+# Fallback text: an unreachable/unauthenticated MariaDB is reported, not fatal.
+_innodb_buf=$(mysql -N -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size'" 2>/dev/null | awk '{printf "%.0f MB", $2/1024/1024}' || echo "unavailable")
+_slow_q=$(mysql -N -e "SHOW GLOBAL STATUS LIKE 'Slow_queries'" 2>/dev/null | awk '{print $2}' || echo "unavailable")
 echo "    Size: ${_db_size} MB | InnoDB buffer: ${_innodb_buf} | Slow queries: $_slow_q"
 
 if ss -tlnp 2>/dev/null | pipe_has -F '127.0.0.1:3306'; then
@@ -585,12 +588,12 @@ fi
 # (never exported to the shell — /etc/grafana/grafana.env is root:grafana 0600).
 _grafana_pass=$(sudo grep -oP '(?<=GF_SECURITY_ADMIN_PASSWORD=).*' /etc/grafana/grafana.env 2>/dev/null || true)
 if [[ -n "$_grafana_pass" ]]; then
-    # Credentials via netrc-file (not argv — keeps the password out of `ps aux`).
-    _grafana_netrc=$(mktemp) 2>/dev/null || _grafana_netrc=""
-    if [[ -n "$_grafana_netrc" ]]; then
-        chmod 600 "$_grafana_netrc"
-        printf 'machine 127.0.0.1 login admin password %s\n' "$_grafana_pass" >"$_grafana_netrc"
-        _alerts_firing=$(curl -s --netrc-file "$_grafana_netrc" 'http://127.0.0.1:3000/api/alertmanager/grafana/api/v2/alerts' 2>/dev/null | python3 -c "
+    # Credentials via netrc on a process-substitution fd (not argv — keeps the
+    # password out of `ps aux`). No temp file, so nothing can leak on
+    # EXIT/INT/TERM; --max-time keeps a hung Grafana from hanging the audit.
+    _alerts_firing=$(curl -s --max-time 10 \
+        --netrc-file <(printf 'machine 127.0.0.1 login admin password %s\n' "$_grafana_pass") \
+        'http://127.0.0.1:3000/api/alertmanager/grafana/api/v2/alerts' 2>/dev/null | python3 -c "
 import sys,json
 try:
   d=json.load(sys.stdin)
@@ -598,10 +601,6 @@ try:
 except Exception:
   print('error')
 " 2>/dev/null || echo "error")
-        rm -f "$_grafana_netrc"
-    else
-        _alerts_firing="error"
-    fi
     echo "    Grafana alerts firing: $_alerts_firing"
 else
     warn "Grafana alerts firing: could not read admin password" "grafana_alerts_auth"
@@ -624,7 +623,8 @@ if [[ "$_cron_count" -ge 5 ]]; then
 else
     warn "Backup crons: $_cron_count (expect 5+)" "backup_crons"
 fi
-sudo -u "$_CRON_USER" crontab -l 2>/dev/null | grep "^[0-9]" | while read -r _c; do echo "    $_c"; done
+# `|| true`: empty/missing crontab (grep exits 1) is not an audit failure.
+sudo -u "$_CRON_USER" crontab -l 2>/dev/null | grep "^[0-9]" | while read -r _c; do echo "    $_c"; done || true
 
 # Rclone config
 # rclone config: the script is typically run under sudo, where ~ is /root —
@@ -796,7 +796,9 @@ if [[ "$_err_count" -eq 0 ]]; then
     ok "0 journal errors in last hour" "journal_errors"
 else
     warn "$_err_count journal error(s) in last hour" "journal_errors"
-    sudo journalctl --since "1 hour ago" -p err --no-pager 2>/dev/null | grep -v 'snapd\|ModemManager\|shutdown\|loop\|-- No entries --' | head -5 | while read -r _l; do echo "    $_l"; done
+    # `|| true`: head -5 closes the pipe early → journalctl/grep get SIGPIPE and
+    # pipefail would otherwise abort the audit right after printing the sample.
+    sudo journalctl --since "1 hour ago" -p err --no-pager 2>/dev/null | grep -v 'snapd\|ModemManager\|shutdown\|loop\|-- No entries --' | head -5 | while read -r _l; do echo "    $_l"; done || true
 fi
 
 # ==== 20. Functional ====

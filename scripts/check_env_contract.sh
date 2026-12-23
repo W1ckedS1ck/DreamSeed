@@ -34,6 +34,11 @@ preset_vars() { # deterministic env for expansion fixtures
     if [[ "$PRESET" == "inject_indirect" ]]; then
         export EC_INJECT_SRC='$(echo pwned)'
     fi
+    if [[ "$PRESET" == "amp" ]]; then
+        # bash >= 5.2 patsub_replacement: unquoted "&" in a replacement expands
+        # to the matched text. The parsers must quote the replacement.
+        export EC_AMP_SRC='a&b'
+    fi
 }
 
 run_one() { # parser lib|server|py fixture keys -> dump on stdout, rc = parser rc
@@ -133,7 +138,12 @@ main() {
         "EC_HOME_REF EC_HOME_BRACED EC_FIRST EC_SECOND EC_THIRD EC_UNDEF_REF EC_LOWER_REF" eq
     check_fixture "multiline.env" \
         "EC_MULTI_D EC_MULTI_S EC_MULTI_C EC_AFTER" eq
+    check_fixture "multiline_edge.env" \
+        "EC_ML_BLANK EC_ML_EXPORT EC_ML_AFTER" eq
+    check_fixture "expansion_amp.env" "EC_AMP_REF" eq amp
     check_fixture "blocked.env" "PATH EC_SURVIVOR" div_lib_fail
+    check_fixture "blocked_list.env" \
+        "PROMPT_COMMAND CDPATH EC_LIST_SURVIVOR" div_lib_fail
     check_fixture "malformed.env" "EC_SURVIVOR2" div_lib_fail
     check_fixture "env_key.env" "ENV EC_SURVIVOR3" div_lib_fail
     check_fixture "inject.env" "EC_BAD" all_fail

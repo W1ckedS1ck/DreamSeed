@@ -168,6 +168,16 @@
   notify: Restart Grafana
   when: grafana_telegram_token | default('') | length > 0
 
+# Without this, a previously deployed alerts.yaml (with the old token) stays
+# on disk and keeps loading after the token is removed.
+- name: Remove Grafana alerts when Telegram is not configured
+  ansible.builtin.file:
+    path: /etc/grafana/provisioning/alerting/alerts.yaml
+    state: absent
+  become: true
+  notify: Restart Grafana
+  when: grafana_telegram_token | default('') | length == 0
+
 - name: Flush handlers
   ansible.builtin.meta: flush_handlers
 

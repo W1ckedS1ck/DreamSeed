@@ -46,7 +46,10 @@ if [ "${ROWS:-0}" -gt 0 ]; then pass "Content rows: $ROWS"; else fail "No conten
 
 # --- Web server ---
 if ssh ubuntu@"$SERVER_IP" "systemctl is-active nginx"; then pass "Nginx running"; else fail "Nginx"; fi
-if ssh ubuntu@"$SERVER_IP" "systemctl is-active php8.3-fpm"; then pass "PHP-FPM running"; else fail "PHP-FPM"; fi
+# The repo supports any PHP version, so detect the running unit instead of
+# hardcoding php8.3-fpm.
+PHP_FPM_UNIT=$(ssh ubuntu@"$SERVER_IP" "systemctl list-units --type=service --state=running --plain --no-legend | grep -oE '^php[0-9.]+-fpm\.service' | head -1" || true)
+if [ -n "$PHP_FPM_UNIT" ]; then pass "PHP-FPM running ($PHP_FPM_UNIT)"; else fail "PHP-FPM"; fi
 DOMAIN=$(ssh ubuntu@"$SERVER_IP" "grep -hs 'server_name' /etc/nginx/sites-available/*.conf 2>/dev/null | grep -v 'server_name _' | awk '{print \$2}' | tr -d ';' | head -1" 2>/dev/null || echo "localhost")
 # DOMAIN comes from the restored server's nginx config and is interpolated into remote commands below.
 if [[ -n "$DOMAIN" && ! "$DOMAIN" =~ ^[a-zA-Z0-9.-]+$ ]]; then

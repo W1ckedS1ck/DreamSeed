@@ -106,6 +106,14 @@
     state: absent
 
 # --- Sudo hygiene ---
+# The file only exists on cloud-init images; lineinfile would otherwise fail
+# the whole deploy on a box where it was already removed (or never created).
+- name: Check for cloud-init sudo file
+  become: true
+  ansible.builtin.stat:
+    path: /etc/sudoers.d/90-cloud-init-users
+  register: sudoers_cloud_init
+
 - name: Drop the cloud-init sudo duplicate for ubuntu
   become: true
   ansible.builtin.lineinfile:
@@ -113,6 +121,7 @@
     regexp: '^ubuntu\s'
     state: absent
     validate: /usr/sbin/visudo -cf %s
+  when: sudoers_cloud_init.stat.exists
 
 - name: Keep one managed sudo rule with strict permissions
   become: true
@@ -224,7 +233,33 @@
   ansible.builtin.command: fail2ban-client -t
   register: fail2ban_test
   changed_when: false
-  failed_when: fail2ban_test.rc != 0 and "Have not found any log file" not in fail2ban_test.stderr
+  failed_when: false
+
+# fail2ban-client -t exits non-zero when a jail's log file does not exist yet
+# (fresh box). Tolerate that message only when it is the ONLY error: a real
+# error that happens to contain the same text, or any other ERROR, must still
+# fail the deploy with the full output shown. Both streams are inspected
+# because fail2ban prints the message to stdout in some versions.
+- name: Evaluate Fail2ban config test output
+  ansible.builtin.set_fact:
+    _f2b_output: "{{ (fail2ban_test.stdout ~ '\n' ~ fail2ban_test.stderr) | trim }}"
+    _f2b_errors: >-
+      {{ (fail2ban_test.stdout ~ '\n' ~ fail2ban_test.stderr)
+         | regex_findall('(?m)^.*ERROR.*$') }}
+
+- name: Fail on real Fail2ban config errors
+  ansible.builtin.fail:
+    msg: |
+      fail2ban-client -t failed (rc={{ fail2ban_test.rc }}).
+      Output:
+      {{ _f2b_output }}
+  when:
+    - fail2ban_test.rc != 0
+    # The message must be the ERROR text itself, not merely a substring of a
+    # different error ("ERROR something else: Have not found any log file").
+    - >-
+      _f2b_errors | length == 0 or
+      _f2b_errors | reject('search', '^.*ERROR\s+Have not found any log file') | list | length > 0
 
 - name: Apply Fail2ban configuration
   ansible.builtin.meta: flush_handlers
@@ -382,7 +417,9 @@
     groups: www-data
     append: true
 
-# Group-write only on MODX-writable paths; core/ PHP stays read-only for www-data.
+# Group-write on MODX runtime-writable paths. core/ code stays read-only for
+# www-data, but assets/ is deliberately group-writable (MODX and installed
+# packages write there), so PHP under assets/ is writable too, not read-only.
 - name: Grant www-data write access only on runtime-writable paths
   become: true
   ansible.builtin.shell:
@@ -390,9 +427,10 @@
       set -euo pipefail
       _web="{{ web_root }}"
       [ -d "$_web" ] || exit 0
-      # Code (core/packages, core/components, manager, connectors, PHP in
-      # assets) stays root-owned and read-only for www-data. Package installs
-      # are an admin action and may chmod temporarily.
+      # Code (core/packages, core/components, manager, connectors) stays
+      # root-owned and read-only for www-data. assets/ is the exception: it is
+      # group-writable by design (see above), and restore already chowns it to
+      # www-data. Package installs are an admin action and may chmod temporarily.
       for _p in assets uploads core/cache core/logs core/export; do
           if [ -d "$_web/$_p" ]; then
               chmod -R g+w "$_web/$_p"

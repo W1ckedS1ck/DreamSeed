@@ -648,9 +648,9 @@ run_cloudflare_ips() {
     if [[ "$local_ips" != "$online_ips" ]]; then
         print_fail "Cloudflare IP ranges differ from official list"
         local missing
-        missing=$(diff <(echo "$local_ips") <(echo "$online_ips") 2>/dev/null | grep '>' | sed 's/^> //')
+        missing=$(diff <(echo "$local_ips") <(echo "$online_ips") 2>/dev/null | grep '>' | sed 's/^> //' || true)
         local extra
-        extra=$(diff <(echo "$local_ips") <(echo "$online_ips") 2>/dev/null | grep '<' | sed 's/^< //')
+        extra=$(diff <(echo "$local_ips") <(echo "$online_ips") 2>/dev/null | grep '<' | sed 's/^< //' || true)
         [[ -n "$missing" ]] && echo "    Missing: $(echo "$missing" | tr '\n' ' ')"
         [[ -n "$extra" ]] && echo "    Extra (remove): $(echo "$extra" | tr '\n' ' ')"
         ci_annotation "Cloudflare IPs" "fail"

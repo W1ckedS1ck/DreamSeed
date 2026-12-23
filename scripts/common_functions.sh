@@ -76,10 +76,9 @@ load_env() {
     #     Ansible-generated/trusted); lib/env.sh FAILS loudly instead;
     #   - ENV is allowed here because server.env.j2 legitimately writes ENV=;
     #   - malformed lines are skipped here (server scripts run unattended).
-    local blocked_vars='^(PATH|LD_PRELOAD|LD_LIBRARY_PATH|IFS|BASH_ENV|SHELL|SHELLOPTS|BASHOPTS|BASH_FUNC_.*|PS1|PS2|PS3|PS4|TMPDIR|USER|HOME|UID|GID|SHLVL|PPID|BASH_VERSION|BASH_SUBSHELL)$'
+    local blocked_vars='^(PATH|LD_PRELOAD|LD_LIBRARY_PATH|IFS|BASH_ENV|SHELL|SHELLOPTS|BASHOPTS|BASH_FUNC_.*|PS0|PS1|PS2|PS3|PS4|TMPDIR|USER|HOME|UID|GID|SHLVL|PPID|BASH_VERSION|BASH_SUBSHELL|CDPATH|GLOBIGNORE|BASH_XTRACEFD|PROMPT_COMMAND|HISTFILE|INPUTRC|POSIXLY_CORRECT|BASH_COMPAT)$'
     local key="" value="" quote="" no_expand=""
     while IFS= read -r line || [[ -n "$line" ]]; do
-        line="${line#export }"
         if [[ -n "$quote" ]]; then
             # Multi-line quoted value — accumulate until the closing quote.
             # Anything after the closing quote is an inline comment (same as
@@ -98,6 +97,9 @@ load_env() {
             continue
         fi
         [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+        # Strip "export " only outside quotes: inside a quoted value it is
+        # literal content (bash semantics, same as lib/env.sh).
+        line="${line#export }"
         [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
         key="${BASH_REMATCH[1]}"
         value="${BASH_REMATCH[2]}"
@@ -217,23 +219,19 @@ format_name() {
 send_tg() {
     local text="$1"
     local parse_mode="${2:-HTML}"
-    # Keep the token out of argv (ps aux) — curl reads the URL from a
-    # 0600 temp config file instead of a command-line argument.
-    local tg_cfg tg_url tg_resp err
-    tg_cfg=$(mktemp) || {
-        echo "WARNING: Telegram send failed: mktemp" >&2
-        return 1
-    }
-    chmod 600 "$tg_cfg"
-    printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TG_TOKEN" >"$tg_cfg"
+    # Keep the token out of argv (ps aux) AND off disk: curl reads the URL from
+    # a process-substitution fd, so there is no temp config file to leak on
+    # EXIT/INT/TERM (same pattern as ping_heartbeat below).
+    local tg_resp err
     local data=(
         --data-urlencode "chat_id=$TG_CHAT_ID"
         --data-urlencode "text=$text"
         --data-urlencode "parse_mode=$parse_mode"
     )
     [[ -n "${TG_THREAD_ID:-}" ]] && data+=(--data-urlencode "message_thread_id=$TG_THREAD_ID")
-    tg_resp=$(curl -s -m 10 -X POST --config "$tg_cfg" "${data[@]}" 2>/dev/null) || true
-    rm -f "$tg_cfg"
+    tg_resp=$(curl -s -m 10 -X POST \
+        --config <(printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$TG_TOKEN") \
+        "${data[@]}" 2>/dev/null) || true
     # Honest exit code: return 1 on API failure so callers can decide whether a
     # dropped notification matters (send_tg.sh already exits 1). Callers that
     # must not fail on a notification use `send_tg ... || true`.
@@ -321,7 +319,14 @@ prune_cloud_backups() {
     count=$(printf '%s\n' "$all" | grep -c '[^[:space:]]' || true)
     if [ "$count" -gt "$max" ]; then
         printf '%s\n' "$all" | tail -n +$((max + 1)) | while read -r file; do
-            [ -n "$file" ] && rclone_retry delete "$RCLONE_REMOTE:$REMOTE_BASE/$prefix$file" || true
+            if [ -n "$file" ]; then
+                # Log instead of swallowing: a failed delete leaves the archive
+                # in the cloud forever, which is exactly the drift prune exists
+                # to stop. It is retried on the next run.
+                if ! rclone_retry delete "$RCLONE_REMOTE:$REMOTE_BASE/$prefix$file"; then
+                    echo "WARNING: cloud prune failed for ${prefix}${file} (retried next run)" >&2
+                fi
+            fi
         done
     fi
 }
@@ -330,6 +335,7 @@ rotate_files() {
     local pattern="$1"
     local keep="$2"
     local dir glob
+    local -a files=()
     dir=$(dirname "$pattern")
     glob=$(basename "$pattern")
     mapfile -t files < <(find "$dir" -maxdepth 1 -name "$glob" -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-)

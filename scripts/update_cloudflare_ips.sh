@@ -111,6 +111,16 @@ validate_v6 "$V6"
 validate_count "$V4" 10 IPv4
 validate_count "$V6" 5 IPv6
 
+NEW=""
+CONF_BACKUP=""
+# Temp files must not leak when a step fails (e.g. cp -p of the live config).
+cleanup_tmp() {
+    [[ -n "$NEW" ]] && rm -f "$NEW"
+    [[ -n "$CONF_BACKUP" ]] && rm -f "$CONF_BACKUP"
+    return 0
+}
+trap cleanup_tmp EXIT
+
 NEW=$(mktemp)
 {
     printf '# Cloudflare real IP ranges — auto-updated\n'
@@ -121,29 +131,30 @@ NEW=$(mktemp)
 } >"$NEW"
 
 if diff -q "$NEW" "$CONF" 2>/dev/null; then
-    rm -f "$NEW"
     exit 0
 fi
 
 # Keep a copy of the live config so a failed nginx -t can actually be
 # rolled back — mv already replaced it on disk by that point.
-CONF_BACKUP=""
 if [[ -f "$CONF" ]]; then
     CONF_BACKUP=$(mktemp)
     cp -p "$CONF" "$CONF_BACKUP"
 fi
 
 mv "$NEW" "$CONF"
+NEW=""
 chmod 644 "$CONF"
 
 if nginx -t 2>/dev/null; then
     systemctl reload nginx
     echo "Cloudflare IP ranges updated"
-    [[ -n "$CONF_BACKUP" ]] && rm -f "$CONF_BACKUP"
+    rm -f "$CONF_BACKUP"
+    CONF_BACKUP=""
 else
     echo "nginx config test failed — restoring previous config"
     if [[ -n "$CONF_BACKUP" ]]; then
         mv "$CONF_BACKUP" "$CONF"
+        CONF_BACKUP=""
     else
         rm -f "$CONF"
     fi

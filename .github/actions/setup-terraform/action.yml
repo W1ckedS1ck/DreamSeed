@@ -31,5 +31,5 @@ runs:
       run: |
         mkdir -p ~/.terraform.d/plugin-cache
         if ! grep -q 'plugin_cache_dir' ~/.terraformrc 2>/dev/null; then
-          echo 'plugin_cache_dir = "$HOME/.terraform.d/plugin-cache"' >> ~/.terraformrc
+          echo "plugin_cache_dir = \"$HOME/.terraform.d/plugin-cache\"" >> ~/.terraformrc
         fi

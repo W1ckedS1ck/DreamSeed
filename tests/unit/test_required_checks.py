@@ -70,10 +70,20 @@ def status_parameters(ruleset: dict) -> dict:
     return ruleset["rules"][1]["parameters"]
 
 
-def test_ci_job_names_parses_real_workflow() -> None:
+def test_ci_job_names_parses_real_workflow(monkeypatch) -> None:
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.setattr(crc, "CI_WORKFLOW", str(root / ".github/workflows/ci.yml"))
     names = crc.ci_job_names()
     assert len(names) >= 10
     assert ".env Parser Contract" in names
+
+
+def test_ci_job_names_rejects_a_malformed_workflow(tmp_path, monkeypatch) -> None:
+    workflow = tmp_path / "ci.yml"
+    workflow.write_text("jobs: [not-a-mapping]\n", encoding="utf-8")
+    monkeypatch.setattr(crc, "CI_WORKFLOW", str(workflow))
+    with pytest.raises(RuntimeError, match="jobs mapping"):
+        crc.ci_job_names()
 
 
 def test_clean_ruleset_has_no_violations() -> None:
@@ -148,7 +158,9 @@ def test_ruleset_target_must_be_branch() -> None:
     [
         ({"include": ["~DEFAULT_BRANCH"], "exclude": []}, "main", True),
         ({"include": ["main"], "exclude": []}, "main", True),
-        ({"include": ["~DEFAULT_BRANCH", "main"], "exclude": ["main"]}, "main", True),
+        ({"include": ["refs/heads/*"], "exclude": []}, "main", True),
+        ({"include": ["~DEFAULT_BRANCH", "main"], "exclude": ["main"]}, "main", False),
+        ({"include": ["~DEFAULT_BRANCH"], "exclude": ["refs/heads/*"]}, "main", False),
         ({"include": ["dev"], "exclude": []}, "main", False),
         (
             {"include": ["~DEFAULT_BRANCH"], "exclude": ["~DEFAULT_BRANCH"]},
@@ -357,6 +369,12 @@ def test_main_reports_api_error(monkeypatch, capsys) -> None:
     monkeypatch.setattr(crc, "ci_job_names", lambda: EXPECTED)
     with patch.object(crc, "fetch_ruleset", side_effect=http_error(403)):
         assert crc.main() == 1
+    assert "error:" in capsys.readouterr().err
+
+
+def test_main_reports_unreadable_ci_workflow(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(crc, "CI_WORKFLOW", str(tmp_path / "missing.yml"))
+    assert crc.main() == 1
     assert "error:" in capsys.readouterr().err
 
 

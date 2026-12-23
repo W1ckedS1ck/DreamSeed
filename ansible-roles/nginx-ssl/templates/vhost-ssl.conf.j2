@@ -17,11 +17,10 @@ server {
 
     # DreamSeed: strip ?lang= to avoid CF hollow-language cache variants
     # Cookie is set by DreamSeedLang / dreamseed-i18n.js; keep URL language-neutral.
+    # The maps in conf.d/dreamseed-lang-strip.conf drop only the lang argument,
+    # so every other query parameter survives the redirect.
     if ($arg_lang != "") {
-        set $ds_lang_strip 1;
-    }
-    if ($ds_lang_strip = 1) {
-        return 302 $uri;
+        return 302 $uri$ds_lang_query_suffix;
     }
 
     # Block direct IP access (bypasses Cloudflare WAF)
@@ -205,6 +204,13 @@ server {
     # (chat, map, miniShop2, payment, hybridauth) and stays executable; /core
     # is already fully denied by `location ^~ /core`.
     location ~* ^/(uploads|assets/(?!(components)/)).*\.php$ {
+        return 403;
+    }
+
+    # Map tiles are uploaded content owned by www-data: never execute PHP
+    # from there either. Must stay ABOVE the generic PHP location below
+    # (nginx evaluates regex locations in order, first match wins).
+    location ~* ^/tiles/.*\.php$ {
         return 403;
     }
 

@@ -87,6 +87,17 @@ def test_main_writes_expected_fields_with_owner_only_permissions(
     assert mode == 0o600
 
 
+def test_main_tightens_permissions_of_an_existing_file(tmp_path, monkeypatch) -> None:
+    dst = tmp_path / "vars.json"
+    dst.write_text("{}", encoding="utf-8")
+    dst.chmod(0o644)
+    monkeypatch.setattr(sys, "argv", ["gen_vars.py", "dev-hetz", str(ROOT), str(dst)])
+
+    gen_vars.main()
+
+    assert stat.S_IMODE(dst.stat().st_mode) == 0o600
+
+
 def test_test_target_disables_cloudflare_dns_cert(tmp_path, monkeypatch) -> None:
     data = _run(tmp_path, monkeypatch, target="test")
     assert data["ssl_cf_dns_enabled"] is False

@@ -115,14 +115,24 @@
 - name: Ensure swap file
   become: true
   ansible.builtin.shell: |
-    set -o pipefail
-    if ! swapon --show | grep -q /swapfile; then
+    set -euo pipefail
+    # Capture first: `swapon --show | grep -q` under pipefail can report a
+    # SIGPIPE failure from swapon even when the swap is active, which would
+    # send us into mkswap on a busy device and break the redeploy.
+    _swap_active() { local out; out=$(swapon --show 2>/dev/null || true); grep -q /swapfile <<<"$out"; }
+    if ! _swap_active; then
       if [ ! -f /swapfile ]; then
         fallocate -l {{ swap_size }} /swapfile 2>/dev/null || \
           dd if=/dev/zero of=/swapfile bs=1M count={{ (swap_size | regex_replace('[^0-9]', '') | int) * 1024 }} status=progress
         chmod 600 /swapfile
       fi
-      mkswap /swapfile && swapon /swapfile
+      mkswap /swapfile
+      swapon /swapfile
+      # Assert the kernel really activated it before persisting to fstab.
+      if ! _swap_active; then
+        echo "ERROR: /swapfile did not activate (swapon failed?)" >&2
+        exit 1
+      fi
       grep -q /swapfile /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
     fi
   args:

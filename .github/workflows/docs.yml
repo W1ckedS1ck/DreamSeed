@@ -105,12 +105,34 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          IDS=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=github-pages&per_page=20" --jq '([.artifacts[] | select(.expired == false) | .workflow_run.id] | unique | .[0:9] | .[])')
+          # Newest artifacts first (explicit sort, never API order).
+          IDS=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=github-pages&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[].workflow_run.id' \
+            | awk '!seen[$0]++')
           merged=0
           for id in $IDS; do
             if [ "$id" = "$GITHUB_RUN_ID" ]; then
               continue
             fi
+            if [ "$merged" -ge 9 ]; then
+              break
+            fi
+            # Provenance: any workflow run can upload an artifact named
+            # `github-pages`, so only accept this repo's own Pages publishers
+            # on main/dev before untarring anything into the site.
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.name, .head_branch, .event] | @tsv' 2>/dev/null) || {
+              echo "::warning::could not resolve run $id — skipping its artifact"
+              continue
+            }
+            IFS=$'\t' read -r run_name run_branch run_event <<< "$meta"
+            case "$run_name" in
+              "[M] Deploy"|"[B] Restore Test"|"[Docs] Code Map + Wiki Sync") ;;
+              *) echo "::warning::run $id is '$run_name' (${run_branch:-?}, $run_event) — not a Pages publisher, skipping"; continue ;;
+            esac
+            case "$run_branch" in
+              main|dev) ;;
+              *) echo "::warning::run $id is from branch '${run_branch:-none}' — not main/dev, skipping"; continue ;;
+            esac
             dl="/tmp/pages-site-live-$id"
             if ! gh run download "$id" -n github-pages -D "$dl"; then
               echo "::warning::could not download live site artifact from run $id"
@@ -119,6 +141,16 @@ jobs:
             # upload-pages-artifact ships one tarball, not loose files — unpack
             # it, or the union would copy artifact.tar instead of the site.
             mkdir -p "$dl/site"
+            # Reject absolute paths and `..` members before extracting: a
+            # crafted archive must not write outside $dl/site.
+            if ! members=$(tar -tf "$dl/artifact.tar"); then
+              echo "::warning::could not list live site artifact from run $id"
+              continue
+            fi
+            if grep -Eq '(^/|(^|/)\.\.(/|$))' <<< "$members"; then
+              echo "::warning::unsafe paths in live site artifact from run $id"
+              continue
+            fi
             if ! tar -xf "$dl/artifact.tar" -C "$dl/site"; then
               echo "::warning::could not unpack live site artifact from run $id"
               continue

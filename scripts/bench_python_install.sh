@@ -14,10 +14,18 @@ FILES=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --runs)
+            [[ $# -ge 2 ]] || {
+                echo "error: --runs requires a value" >&2
+                exit 2
+            }
             RUNS="$2"
             shift 2
             ;;
         --python)
+            [[ $# -ge 2 ]] || {
+                echo "error: --python requires a value" >&2
+                exit 2
+            }
             PYTHON_VERSION="$2"
             shift 2
             ;;
@@ -31,6 +39,15 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+[[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || {
+    echo "error: --runs must be a positive integer (got '$RUNS')" >&2
+    exit 2
+}
+[[ -n "$PYTHON_VERSION" ]] || {
+    echo "error: --python must not be empty" >&2
+    exit 2
+}
 
 (( ${#FILES[@]} )) || FILES=("ci/requirements.txt")
 

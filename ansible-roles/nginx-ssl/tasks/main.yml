@@ -31,6 +31,19 @@
     backup: true
   notify: Reload Nginx
 
+# http-context map used by the ?lang= redirect in the vhost: drops only the
+# lang argument and keeps the rest of the query string.
+- name: Deploy Nginx lang-strip map (language-neutral redirect)
+  become: true
+  ansible.builtin.copy:
+    src: dreamseed-lang-strip.conf
+    dest: /etc/nginx/conf.d/dreamseed-lang-strip.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: Reload Nginx
+
 # Public one-off endpoints (/check-email.php, /claim-order-email.php,
 # /ds-meta-capi.php, /share-tree*.php) are called directly, bypassing MODX
 # routing, so they carry their own method/rate limits in the vhost. They need:
@@ -59,6 +72,18 @@
     backup: true
   notify: Reload Nginx
 
+# FRESH-DEPLOY RACE GUARD: playbook-02 (web) runs in parallel with playbook-03
+# (db+restore). On a fresh server restore replaces web_root wholesale
+# (mv -> extract -> remount), so writing Faro assets now can land in the old
+# tree or recreate web_root mid-extract. Same gate as php/tasks/main.yml:
+# no config.inc.php means restore owns web_root, skip and let a later deploy
+# place the assets.
+- name: Check if MODX site already installed (restore race guard)
+  become: true
+  ansible.builtin.stat:
+    path: "{{ web_root }}/core/config/config.inc.php"
+  register: nginx_ssl_site_exists
+
 - name: Ensure Faro vendor directory exists
   become: true
   ansible.builtin.file:
@@ -67,7 +92,10 @@
     owner: www-data
     group: www-data
     mode: "2775"
-  when: faro_enabled | bool and faro_collector_url | length > 0
+  when:
+    - faro_enabled | bool
+    - faro_collector_url | length > 0
+    - nginx_ssl_site_exists.stat.exists
 
 - name: Deploy Faro loader
   become: true
@@ -77,7 +105,10 @@
     owner: www-data
     group: www-data
     mode: "0644"
-  when: faro_enabled | bool and faro_collector_url | length > 0
+  when:
+    - faro_enabled | bool
+    - faro_collector_url | length > 0
+    - nginx_ssl_site_exists.stat.exists
 
 - name: Download Faro Web SDK
   become: true
@@ -92,7 +123,10 @@
   retries: 3
   delay: 2
   until: faro_sdk_download is succeeded
-  when: faro_enabled | bool and faro_collector_url | length > 0
+  when:
+    - faro_enabled | bool
+    - faro_collector_url | length > 0
+    - nginx_ssl_site_exists.stat.exists
 
 - name: Deploy shared security headers snippet
   become: true

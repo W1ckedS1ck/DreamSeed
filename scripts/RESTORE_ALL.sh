@@ -8,8 +8,19 @@ export LC_COLLATE=C
 # Ensure HOME is set for temp directories
 export HOME="${HOME:?ERROR: HOME environment variable not set}"
 
+# `sudo bash RESTORE_ALL.sh` runs with HOME=/root (SUDO_USER=ubuntu) while the
+# backup cron runs with HOME=/home/ubuntu. Resolve the invoking user's home so
+# both take the SAME locks.
+_lock_home() {
+    local h=""
+    if [[ -n "${SUDO_USER:-}" ]]; then
+        h=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6) || true
+    fi
+    printf '%s' "${h:-${HOME:-/tmp}}"
+}
+
 # ==== Prevent concurrent executions ====
-LOCK_DIR="${HOME:-/tmp}/.locks"
+LOCK_DIR="$(_lock_home)/.locks"
 mkdir -p "$LOCK_DIR" && chmod 700 "$LOCK_DIR"
 LOCK_FILE="$LOCK_DIR/restore_all.lock"
 exec 9>"$LOCK_FILE"
@@ -68,7 +79,7 @@ mkdir -p "$(dirname "$RESTORE_LOG")"
     echo "=== RESTORE STARTED ==="
     echo "Time: $(date)"
     echo "Mode: $MODE"
-    echo "User: $USER"
+    echo "User: ${USER:-$(id -un 2>/dev/null || echo unknown)}"
     echo "Host: $(hostname)"
 } >>"$RESTORE_LOG"
 
@@ -83,7 +94,8 @@ else
 fi
 
 PHP_FPM=$(systemctl list-units --type=service --state=running 2>/dev/null |
-    grep -oP 'php[\d.]+-fpm' | head -1 || echo "php-fpm")
+    grep -oPm1 'php[\d.]+-fpm' || true)
+PHP_FPM="${PHP_FPM:-php-fpm}"
 
 if [ "$WEB_SERVICE" = "nginx" ]; then
     SITE_DOMAIN=$(grep -hs "server_name" /etc/nginx/sites-available/*.conf 2>/dev/null |
@@ -454,7 +466,16 @@ else
     fi
 
     _db_age=0
-    [ -n "$SELECTED_DB" ] && _db_age=$(($(date +%s) - $(stat -c %Y "$SELECTED_DB")))
+    if [ -n "$SELECTED_DB" ]; then
+        if _db_mtime=$(stat -c %Y "$SELECTED_DB" 2>/dev/null); then
+            _db_age=$(($(date +%s) - _db_mtime))
+        else
+            # Vanished between listing and stat: without this guard set -e would
+            # abort the arithmetic silently. Drop it so cloud selection runs.
+            echo -e "${YELLOW}  ⚠ Selected DB backup unreadable (vanished?): $SELECTED_DB${NC}" >&2
+            SELECTED_DB=""
+        fi
+    fi
 
     _cloud_listing=""
     if [ -z "$SELECTED_DB" ] || [ "$_db_age" -ge 21600 ] || [ -z "$SELECTED_PROJECT" ]; then
@@ -520,7 +541,12 @@ else
     echo "Project: $(basename "$SELECTED_PROJECT")"
     echo "DB: $(basename "$SELECTED_DB")"
     [ -n "$SELECTED_REDIS" ] && echo "Redis: $(basename "$SELECTED_REDIS")"
-    _db_age=$(($(date +%s) - $(stat -c %Y "$SELECTED_DB")))
+    if _db_mtime=$(stat -c %Y "$SELECTED_DB" 2>/dev/null); then
+        _db_age=$(($(date +%s) - _db_mtime))
+    else
+        echo -e "${RED}✗ Cannot read DB backup timestamp: $SELECTED_DB${NC}" >&2
+        exit 1
+    fi
     if [ "$_db_age" -ge 21600 ]; then
         echo -e "${RED}  ⚠ WARNING: newest DB backup is $((_db_age / 3600))h old — backups may have stalled${NC}" >&2
     fi
@@ -541,37 +567,40 @@ if [ -n "$SELECTED_PROJECT" ]; then
         exit 1
     fi
     # Hardlink members bypass the name check below (tar stores the target in
-    # the header, not the member name): reject links pointing outside.
-    if timeout 300 sudo tar -tvzf "$SELECTED_PROJECT" 2>/dev/null |
-        awk '$1 ~ /^h/ && ($0 ~ / link to \// || $0 ~ / link to \.\./) {bad=1} END {exit !bad}'; then
-        echo -e "${RED}✗ Project archive has hardlink entries pointing outside: $(basename "$SELECTED_PROJECT")${NC}"
-        exit 1
-    fi
+    # the header, not the member name), so the Python check resolves them too.
     if timeout 300 sudo tar -tzf "$SELECTED_PROJECT" 2>/dev/null | pipe_has -E '^/|(^|/)\.\.(/|$)'; then
         echo -e "${RED}✗ Project archive contains absolute or path-traversal entries: $(basename "$SELECTED_PROJECT")${NC}"
         exit 1
     fi
-    # Reject symlinks whose target ESCAPES the project dir (absolute path, or a
-    # relative target whose .. resolves above the top-level dir). Extracting one
-    # as root would let later archive entries write through it (tar-slip).
-    # Relative in-tree links (e.g. vendor/bin/carbon -> ../nesbot/carbon) are fine.
+    # Reject:
+    #  - member types other than regular file/dir/symlink/hardlink (devices,
+    #    FIFOs, …): extracting those as root into the webroot is never wanted;
+    #  - links whose target ESCAPES the project dir (absolute path, or a
+    #    relative target whose .. resolves above the top-level dir). Extracting
+    #    one as root would let later archive entries write through it (tar-slip).
+    # Symlink targets are relative to the member's dir, hardlink targets to the
+    # archive root. Relative in-tree links (vendor/bin/carbon -> ../nesbot/carbon)
+    # are fine.
     if ! timeout 300 sudo python3 - "$SELECTED_PROJECT" "$(basename "$PROJECT_DIR")" <<'PYEOF' 2>/dev/null
 import tarfile, sys, posixpath
 
 archive, top = sys.argv[1], sys.argv[2]
 with tarfile.open(archive, "r:gz") as tf:
     for m in tf.getmembers():
-        if not m.issym():
+        if not (m.isreg() or m.isdir() or m.issym() or m.islnk()):
+            print(f"unsafe: {m.name} is not a regular file/dir/link (type {m.type!r})"); sys.exit(1)
+        if not (m.issym() or m.islnk()):
             continue
         t = m.linkname
         if t.startswith("/"):
             print(f"unsafe: {m.name} -> {t} (absolute)"); sys.exit(1)
-        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), t))
+        base = posixpath.dirname(m.name) if m.issym() else ""
+        resolved = posixpath.normpath(posixpath.join(base, t))
         if resolved != top and not resolved.startswith(top + "/"):
             print(f"unsafe: {m.name} -> {t} (escapes to {resolved})"); sys.exit(1)
 PYEOF
     then
-        echo -e "${RED}✗ Project archive contains unsafe symlinks: $(basename "$SELECTED_PROJECT")${NC}"
+        echo -e "${RED}✗ Project archive contains unsafe links or special member types: $(basename "$SELECTED_PROJECT")${NC}"
         exit 1
     fi
     # Pre-extraction layout check: the archive's top-level dir must match the
@@ -610,11 +639,13 @@ else
     echo "Stopping services..."
 fi
 
+# Set before the stops: if nginx stopped but php-fpm failed, the EXIT trap must
+# still restart what was stopped.
+SERVICES_STOPPED=1
 if ! sudo systemctl stop "$PHP_FPM" "$WEB_SERVICE" 2>/dev/null; then
     echo -e "${RED}✗ Failed to stop services!${NC}"
     exit 1
 fi
-SERVICES_STOPPED=1
 echo -e "${GREEN}✓ Services stopped${NC}"
 echo ""
 
@@ -670,7 +701,17 @@ mount_cache_tmpfs() {
     mountpoint -q "$PROJECT_DIR/core/cache" 2>/dev/null && return 0
     # The project archive excludes core/cache entirely, so the dir must exist first.
     sudo mkdir -p "$PROJECT_DIR/core/cache" 2>/dev/null || true
-    sudo mount "$PROJECT_DIR/core/cache" 2>/dev/null || sudo mount -a 2>/dev/null || true
+    if ! sudo mount "$PROJECT_DIR/core/cache" 2>/dev/null; then
+        # Never fall back to `mount -a`: that mounts EVERY fstab entry, not just
+        # the MODX cache tmpfs. Read only the cache entry and mount exactly it.
+        local _src="" _mp="" _fstype="" _opts="" _entry
+        _entry=$(awk -v d="$PROJECT_DIR/core/cache" \
+            '$1 !~ /^#/ && ($2 == d || $2 == d "/") {print $1, $2, $3, $4; exit}' /etc/fstab 2>/dev/null || true)
+        if [ -n "$_entry" ]; then
+            read -r _src _mp _fstype _opts <<<"$_entry"
+            sudo mount -t "$_fstype" -o "${_opts:-defaults}" "$_src" "$_mp" 2>/dev/null || true
+        fi
+    fi
     mountpoint -q "$PROJECT_DIR/core/cache" 2>/dev/null || echo "WARNING: tmpfs not mounted at $PROJECT_DIR/core/cache (check fstab)" >&2
 }
 

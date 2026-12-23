@@ -5,8 +5,15 @@
 # notes has NO spaces — the actionunban search URL must stay valid.
 
 {# Own public addresses: the box talks to its own public URL (checks, cron),
-   and a self-ban at the Cloudflare edge took the site down for the box. #}
-{% set _self_ips = ((ansible_facts.get('default_ipv4', {}).get('address', '')) ~ ' ' ~ (ansible_facts.get('default_ipv6', {}).get('address', ''))) | trim %}
+   and a self-ban at the Cloudflare edge took the site down for the box.
+   gather_facts may be off (playbook-04) and the fact cache may be cold, so
+   fall back to the inventory's server_ip / server_ipv6 when the facts are
+   missing instead of silently losing the self-ban protection. #}
+{% set _fact_v4 = ansible_facts.get('default_ipv4', {}).get('address', '') %}
+{% set _fact_v6 = ansible_facts.get('default_ipv6', {}).get('address', '') %}
+{% set _self_v4 = _fact_v4 if _fact_v4 else (server_ip | default('', true)) %}
+{% set _self_v6 = _fact_v6 if _fact_v6 else (server_ipv6 | default('', true)) %}
+{% set _self_ips = (_self_v4 ~ ' ' ~ _self_v6) | trim %}
 
 # ==== SSH ====
 

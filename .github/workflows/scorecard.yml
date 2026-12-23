@@ -2,11 +2,15 @@ name: "[B] OpenSSF Scorecard"
 
 # Automated twin of a manual supply-chain audit: flags unpinned deps, missing
 # required checks / branch protection, dangerous triggers, excessive token
-# permissions. Runs when protection rules change so the score reflects them.
+# permissions. Re-scores on every push to main and weekly.
 
 on:
-  # Re-score whenever a branch protection rule changes.
-  branch_protection_rule:
+  # No branch_protection_rule trigger: this repo protects branches with
+  # rulesets (Protect Main / Protect dev), which do not emit that event (it
+  # fires only for classic branch protection rules) — the run would never
+  # start. push:main + the weekly schedule already cover protection changes,
+  # and every trigger staying on the default branch keeps publish_results: true
+  # valid below.
   schedule:
     # Weekly, Monday 05:37 UTC.
     - cron: "37 5 * * 1"
@@ -28,7 +32,11 @@ jobs:
     name: Scorecard analysis
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Job-level permissions REPLACE the workflow-level read-all, so every
+    # read scope the analysis needs has to be repeated here.
     permissions:
+      contents: read # checkout + Pinned-Dependencies/Token-Permissions checks
+      actions: read # Scorecard reads workflow definitions for its checks
       security-events: write # upload the SARIF result to code scanning
       id-token: write # keyless attestation for the public results
     steps:

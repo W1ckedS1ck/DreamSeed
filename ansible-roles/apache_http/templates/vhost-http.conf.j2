@@ -15,7 +15,9 @@
     RewriteCond %{REQUEST_URI} !^/server-status [NC]
     RewriteCond %{REQUEST_URI} !^/.well-known/acme-challenge/
     RewriteCond %{HTTPS} !=on
-    RewriteRule ^/?(.*) https://%{SERVER_NAME}/$1 [R=301,L]
+    # Canonical host: redirect to the apex, never to %{SERVER_NAME} (which is
+    # "www." for a www request). Mirrors the nginx HTTP vhost's one-hop 301.
+    RewriteRule ^/?(.*) https://{{ domain }}/$1 [R=301,L]
 
     <Directory {{ web_root }}>
         Options FollowSymLinks

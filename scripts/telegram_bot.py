@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import asyncio
+import html
 import logging
 import os
 import socket
@@ -58,6 +59,10 @@ _install_token_mask()
 
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "/home/ubuntu/backups")
 RCLONE_REMOTE = os.environ.get("RCLONE_REMOTE", "gdrive-crypt")
+RCLONE_TIMEOUT = 30
+# Shown in /status when rclone fails: an empty list would read as "no cloud
+# backups" and hide the failure.
+RCLONE_ERROR = [["", "⚠️ rclone error", "-"]]
 REMOTE_BASE = os.environ.get("REMOTE_BASE", "DreamSeed/backups")
 BOT_USERNAME = os.environ.get("BOT_USERNAME", "DreamSeedOnline_bot")
 DB_PREFIX = os.environ.get("DB_PREFIX", "db_")
@@ -121,6 +126,11 @@ def get_size(filepath_or_bytes):
         return "-"
 
 
+def _esc(value: object) -> str:
+    """Escape text interpolated into a parse_mode="HTML" message."""
+    return html.escape(str(value), quote=False)
+
+
 def _local_backups(subdir: str, prefix: str) -> list:
     path = os.path.join(BACKUP_DIR, subdir)
     try:
@@ -144,13 +154,24 @@ async def _rclone_lsf(path: str) -> list:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
+    except OSError:
+        return list(RCLONE_ERROR)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=RCLONE_TIMEOUT)
+    except TimeoutError:
+        # wait_for cancels communicate() but leaves the child running.
+        proc.kill()
+        await proc.wait()
+        return list(RCLONE_ERROR)
+    if proc.returncode != 0:
+        return list(RCLONE_ERROR)
+    try:
         lines = [
             line.split(";", 2) for line in out.decode().strip().split("\n") if line
         ]
-        return sorted(lines, key=lambda x: x[0], reverse=True) if lines else []
-    except (OSError, TimeoutError, UnicodeDecodeError):
-        return []
+    except UnicodeDecodeError:
+        return list(RCLONE_ERROR)
+    return sorted(lines, key=lambda x: x[0], reverse=True) if lines else []
 
 
 async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -172,18 +193,24 @@ async def cmd_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
     msg = f"📊 <b>Backup Status</b> — {env}\n\n📁 Local:\n"
     for f in proj_files[:2]:
-        msg += f"  🖥 {format_backup_name(f)} ({get_size(os.path.join(BACKUP_DIR, 'project', f))})\n"
+        size = get_size(os.path.join(BACKUP_DIR, "project", f))
+        msg += f"  🖥 {_esc(format_backup_name(f))} ({size})\n"
     for f in db_files[:2]:
-        msg += f"  🗄 {format_backup_name(f, DB_PREFIX)} ({get_size(os.path.join(BACKUP_DIR, 'db', f))})\n"
+        size = get_size(os.path.join(BACKUP_DIR, "db", f))
+        msg += f"  🗄 {_esc(format_backup_name(f, DB_PREFIX))} ({size})\n"
     for f in tiles_files[:1]:
-        msg += f"  🗺 {f} ({get_size(os.path.join(BACKUP_DIR, 'tiles', f))})\n"
+        size = get_size(os.path.join(BACKUP_DIR, "tiles", f))
+        msg += f"  🗺 {_esc(f)} ({size})\n"
     msg += "\n☁️ GDrive:\n"
     for line in cloud_proj[:2]:
-        msg += f"  🖥 {format_backup_name(line[1])} ({get_size(line[2])})\n"
+        msg += f"  🖥 {_esc(format_backup_name(line[1]))} ({get_size(line[2])})\n"
     for line in cloud_db[:2]:
-        msg += f"  🗄 {format_backup_name(line[1], DB_PREFIX)} ({get_size(line[2])})\n"
+        msg += (
+            f"  🗄 {_esc(format_backup_name(line[1], DB_PREFIX))} "
+            f"({get_size(line[2])})\n"
+        )
     for line in cloud_tiles[:1]:
-        msg += f"  🗺 {line[1]} ({get_size(line[2])})\n"
+        msg += f"  🗺 {_esc(line[1])} ({get_size(line[2])})\n"
     msg += f"\n⏰ Last check: {datetime.now(UTC).strftime('%d.%m %H:%M')}"
 
     await reply_to.reply_text(msg, parse_mode="HTML")
@@ -200,12 +227,14 @@ async def cmd_backups(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     msg = f"🖥 <b>Last 5 Projects</b> — {env}\n\n"
     msg += "\n".join(
-        f"{format_backup_name(f)} ({get_size(os.path.join(BACKUP_DIR, 'project', f))})"
+        f"{_esc(format_backup_name(f))} "
+        f"({get_size(os.path.join(BACKUP_DIR, 'project', f))})"
         for f in proj_files
     )
     msg += f"\n\n🗄 <b>Last 5 DB</b> — {env}\n\n"
     msg += "\n".join(
-        f"{format_backup_name(f, DB_PREFIX)} ({get_size(os.path.join(BACKUP_DIR, 'db', f))})"
+        f"{_esc(format_backup_name(f, DB_PREFIX))} "
+        f"({get_size(os.path.join(BACKUP_DIR, 'db', f))})"
         for f in db_files
     )
 

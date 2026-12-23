@@ -1,16 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 
-# Validate required commands
+# Path for cron
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Validate required commands (against the cron PATH above, not the caller's)
 for cmd in find rclone du cut date grep curl jq; do
     command -v "$cmd" >/dev/null 2>&1 || {
         echo "ERROR: '$cmd' not found in PATH"
         exit 1
     }
 done
-
-# Path for cron
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # ==== Load shared functions ====
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,6 +63,7 @@ else
 fi
 
 # ==== DAILY REPORT ====
+SEND_OK=0
 if [ "$REPORT_TYPE" = "daily" ]; then
     _du_out=$(du -h "$(echo "$PROJ_FILES" | head -1)" 2>/dev/null) && PROJ_1_SIZE=$(echo "$_du_out" | cut -f1) || PROJ_1_SIZE="ERROR"
     _du_out=$(du -h "$(echo "$DB_FILES" | head -1)" 2>/dev/null) && DB_1_SIZE=$(echo "$_du_out" | cut -f1) || DB_1_SIZE="ERROR"
@@ -125,7 +126,7 @@ $(date +%d.%m) - $ENV_DISPLAY"
 
 $(date '+%d.%m.%Y %H:%M')"
 
-    send_tg "$MSG" || true
+    if send_tg "$MSG"; then SEND_OK=1; fi
 
 # ==== WEEKLY REPORT ====
 elif [ "$REPORT_TYPE" = "weekly" ]; then
@@ -160,7 +161,7 @@ $(date -d '-7 days' +%d.%m)-$(date +%d.%m) - $ENV_DISPLAY"
 
 $(date '+%d.%m.%Y %H:%M')"
 
-    send_tg "$MSG" || true
+    if send_tg "$MSG"; then SEND_OK=1; fi
 
 else
     echo "Usage: $0 {daily|weekly}"
@@ -172,4 +173,8 @@ if [[ "$REPORT_TYPE" == "daily" ]]; then
 elif [[ "$REPORT_TYPE" == "weekly" ]]; then
     _bs_key="${BETTERUPTIME_REPORT_WEEKLY_KEY:-}"
 fi
-ping_heartbeat "$_bs_key" || true
+# Heartbeat only after a successful send: a failed Telegram call must not tell
+# Better Stack the report job is healthy.
+if [ "$SEND_OK" -eq 1 ]; then
+    ping_heartbeat "$_bs_key" || true
+fi

@@ -1,4 +1,15 @@
 ---
+# Web-server switch: the nginx role stops Apache when nginx is selected, so
+# this is the mirrored direction. Without it, switching nginx -> apache leaves
+# nginx bound to :80 and Apache fails to start.
+- name: Stop nginx if running (web server switch)
+  become: true
+  ansible.builtin.systemd:
+    name: nginx
+    state: stopped
+    enabled: false
+  failed_when: false
+
 - name: Enable Apache modules
   become: true
   ansible.builtin.command: "a2enmod status ssl http2 brotli deflate headers expires proxy proxy_fcgi proxy_http proxy_wstunnel rewrite evasive"

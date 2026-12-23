@@ -16,10 +16,9 @@ parse_env_file() {
     fi
     while IFS= read -r line || [[ -n "$line" ]]; do
         ((n++)) || true
-        # Skip empty / comment lines
-        [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
-
-        # Inside multi-line quoted value — accumulate until closing quote
+        # Inside multi-line quoted value — accumulate until closing quote.
+        # Checked BEFORE skipping empty/comment lines and before stripping
+        # "export ": inside quotes they are literal content (bash semantics).
         if [[ -n "$quote" ]]; then
             if [[ "$line" == *"$quote"* ]]; then
                 # Closing quote found: take everything before it, discard the rest (inline comment)
@@ -36,6 +35,9 @@ parse_env_file() {
             fi
             continue
         fi
+
+        # Skip empty / comment lines (outside quotes only).
+        [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
 
         # Strip optional leading "export "
         line="${line#"export "}"
@@ -113,8 +115,17 @@ _env_export() {
         while [[ "$val" =~ \$\{?([A-Z_][A-Z0-9_]*)\}? ]]; do
             local varname="${BASH_REMATCH[1]}"
             local varval="${!varname:-}"
-            val="${val//\$\{$varname\}/$varval}"
-            val="${val//\$$varname/$varval}"
+            # bash >= 5.2 (patsub_replacement) treats "&" in an UNQUOTED
+            # replacement as the matched text; quoting fixes that. On older
+            # bash (macOS 3.2) the quotes would be literal characters instead,
+            # so only quote when the option actually exists.
+            if shopt -q patsub_replacement 2>/dev/null; then
+                val="${val//\$\{$varname\}/"$varval"}"
+                val="${val//\$$varname/"$varval"}"
+            else
+                val="${val//\$\{$varname\}/$varval}"
+                val="${val//\$$varname/$varval}"
+            fi
             ((++i >= 10)) && {
                 echo "Error: variable expansion limit exceeded in $f:$n (key '$key')" >&2
                 return 1

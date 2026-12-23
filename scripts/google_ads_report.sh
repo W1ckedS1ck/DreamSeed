@@ -64,7 +64,8 @@ if ! jq -e . >/dev/null 2>&1 <<<"$api_resp"; then
 fi
 
 # 3. Sum the batches. Protobuf JSON sends int64 as strings, so convert before adding.
-IFS=$'\t' read -r currency cost impressions clicks conversions < <(jq -r '
+# A failed jq (bad number, empty output) must not kill the report silently via set -e.
+if ! IFS=$'\t' read -r currency cost impressions clicks conversions < <(jq -r '
     [.[]?.results[]?] as $rows
     | [
         ($rows[0].customer.currencyCode // "N/A"),
@@ -73,7 +74,10 @@ IFS=$'\t' read -r currency cost impressions clicks conversions < <(jq -r '
         ($rows | map((.metrics.clicks // "0") | tonumber) | add // 0),
         ($rows | map(.metrics.conversions // 0) | add // 0)
       ]
-    | @tsv' <<<"$api_resp")
+    | @tsv' <<<"$api_resp"); then
+    echo "ERROR: could not parse the Google Ads metrics response" >&2
+    exit 1
+fi
 
 echo "Google Ads (yesterday)"
 echo "- Cost: $cost ${currency}"

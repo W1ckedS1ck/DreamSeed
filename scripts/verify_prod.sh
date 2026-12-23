@@ -46,9 +46,30 @@ usage() {
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --host) HOST="${2:-}"; shift 2 ;;
-        --domain) DOMAIN="${2:-}"; shift 2 ;;
-        --since) SINCE="${2:-}"; shift 2 ;;
+        --host)
+            if [ $# -lt 2 ]; then
+                echo "ERROR: --host requires a value" >&2
+                exit 2
+            fi
+            HOST="$2"
+            shift 2
+            ;;
+        --domain)
+            if [ $# -lt 2 ]; then
+                echo "ERROR: --domain requires a value" >&2
+                exit 2
+            fi
+            DOMAIN="$2"
+            shift 2
+            ;;
+        --since)
+            if [ $# -lt 2 ]; then
+                echo "ERROR: --since requires a value" >&2
+                exit 2
+            fi
+            SINCE="$2"
+            shift 2
+            ;;
         --fast) RUN_AUDIT=0; shift ;;
         --www-only) WWW_ONLY=1; RUN_AUDIT=0; shift ;;
         --no-color) COLOR=0; shift ;;
@@ -193,6 +214,8 @@ outside_in() {
             else
                 ok "TLS valid for $days days"
             fi
+        else
+            warn "could not parse the TLS expiry date: '$expiry'"
         fi
     else
         warn "could not read the TLS certificate"

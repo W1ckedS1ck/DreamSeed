@@ -55,12 +55,19 @@ ENV_FILE="$SCRIPT_DIR/secrets/.env"
 
 # ==== Helpers ====
 
+# Listing helper. -f is essential: without it an HTTP error body (401/500/HTML)
+# parses as `data: []`, every existence check says "absent" and the script
+# creates a DUPLICATE monitor/heartbeat/webhook (double alerting).
+api_get() {
+    curl -fsS -X GET "$1" --config <(bu_auth)
+}
+
 get_existing_heartbeats() {
-    curl -s -X GET "$API/heartbeats?page=1&per_page=50" --config <(bu_auth) || echo '{"data":[]}'
+    api_get "$API/heartbeats?page=1&per_page=50"
 }
 
 get_existing_webhooks() {
-    curl -s -X GET "$API/outgoing-webhooks" --config <(bu_auth) || echo '{"data":[]}'
+    api_get "$API/outgoing-webhooks"
 }
 
 # Print "id\turl\tperiod\tgrace" for the named heartbeat (detect + reconcile drift).
@@ -86,7 +93,13 @@ find_key_in_env() {
     local line
     line=$(grep "^${var_name}=" "$ENV_PLAIN" 2>/dev/null | tail -1)
     if [[ -n "$line" ]]; then
-        echo "$line" | sed 's/^[^=]*="\(.*\)"$/\1/'
+        # Strip the key, then one layer of surrounding quotes. The old sed only
+        # matched quoted values, so an unquoted value returned the whole line.
+        line="${line#*=}"
+        if [[ "$line" == \"*\" ]]; then
+            line="${line:1:${#line}-2}"
+        fi
+        printf '%s\n' "$line"
     fi
 }
 
@@ -141,7 +154,10 @@ write_key_to_env() {
 
 echo -e "\n${CYAN}Better Stack — heartbeats${NC}\n"
 
-existing_hb=$(get_existing_heartbeats)
+existing_hb=$(get_existing_heartbeats) || {
+    echo "Error: could not list existing heartbeats from the Better Stack API" >&2
+    exit 1
+}
 
 # github-posture is created manually (its key lives in GitHub Actions secrets,
 # not secrets/.env). Reconcile its period/grace if present, but never create it
@@ -222,7 +238,10 @@ echo -e "\n${CYAN}Better Stack — HTTP monitors${NC}\n"
 # After first run, open Status Pages → DreamSeed (status.dreamseed.online)
 # and set Response time for main monitor (🌐 dreamseed.online).
 
-existing_mon=$(curl -s -X GET "$API/monitors" --config <(bu_auth) || echo '{"data":[]}')
+existing_mon=$(api_get "$API/monitors") || {
+    echo "Error: could not list HTTP monitors from the Better Stack API" >&2
+    exit 1
+}
 
 monitor_exists() {
     local url="$1"
@@ -300,8 +319,16 @@ SP_SUBDOMAIN=$(echo "$SP_JSON" | python3 -c "import sys,json; d=json.load(sys.st
 if [[ -n "$SP_ID" ]]; then
     # Refresh inventories: the create/update loops above may have just added
     # monitors or heartbeats that are not in the earlier snapshots.
-    existing_mon=$(curl -s -X GET "$API/monitors" --config <(bu_auth) || echo '{"data":[]}')
-    existing_hb=$(get_existing_heartbeats)
+    if _fresh_mon=$(api_get "$API/monitors"); then
+        existing_mon="$_fresh_mon"
+    else
+        echo "  ✗ could not refresh monitors — using the previous listing" >&2
+    fi
+    if _fresh_hb=$(get_existing_heartbeats); then
+        existing_hb="$_fresh_hb"
+    else
+        echo "  ✗ could not refresh heartbeats — using the previous listing" >&2
+    fi
 
     # --- settings ---
     echo -e "\n${CYAN}Better Stack — status page settings${NC}\n"
@@ -508,7 +535,13 @@ else
 
     THREAD="${TG_THREAD_ID:-}"
 
-    existing_wh=$(get_existing_webhooks)
+    _wh_listing_ok=1
+    if ! existing_wh=$(get_existing_webhooks); then
+        # An error body would parse as no webhooks and POST a duplicate.
+        echo -e "  ${RED}✗${NC} could not list outgoing webhooks — skipping (no duplicates created)" >&2
+        existing_wh='{"data":[]}'
+        _wh_listing_ok=0
+    fi
 
     ensure_webhook() {
         local name="$1" started="$2" resolved="$3" text="$4"
@@ -571,7 +604,12 @@ PYEOF
 
         if [[ -n "$existing_id" ]]; then
             resp=$(curl -s -X PATCH "$API/outgoing-webhooks/$existing_id" --config <(bu_auth) -H "Content-Type: application/json" -d "@$wh_json" || echo "")
-            echo -e "  ${GREEN}✓${NC} $name (updated, ID $existing_id)"
+            if grep -q '"id"' <<< "$resp"; then
+                echo -e "  ${GREEN}✓${NC} $name (updated, ID $existing_id)"
+            else
+                err=$(echo "$resp" | grep -o '"error": "[^"]*"' | head -1)
+                echo -e "  ${RED}✗${NC} $name — update failed ${err:-}" >&2
+            fi
         else
             resp=$(curl -s -X POST "$API/outgoing-webhooks" --config <(bu_auth) -H "Content-Type: application/json" -d "@$wh_json" || echo "")
             id=$(echo "$resp" | grep -o '"id": *"[^"]*"' | head -1 | cut -d'"' -f4)
@@ -584,8 +622,10 @@ PYEOF
         fi
     }
 
-    ensure_webhook "Better Stack → Alert" true false '🚨 *$NAME*\n_$CAUSE_\n\n🔗 $URL\n⏱ Started: $STARTED_AT'
-    ensure_webhook "Better Stack → Resolve" false true '✅ *$NAME* — Resolved\n_Back to normal_\n\n⏱ Down: $DURATION\n🕐 $STARTED_AT — $RESOLVED_AT'
+    if [[ "$_wh_listing_ok" -eq 1 ]]; then
+        ensure_webhook "Better Stack → Alert" true false '🚨 *$NAME*\n_$CAUSE_\n\n🔗 $URL\n⏱ Started: $STARTED_AT'
+        ensure_webhook "Better Stack → Resolve" false true '✅ *$NAME* — Resolved\n_Back to normal_\n\n⏱ Down: $DURATION\n🕐 $STARTED_AT — $RESOLVED_AT'
+    fi
 fi
 
 echo -e "\n${GREEN}All done${NC}"

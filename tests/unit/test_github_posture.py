@@ -237,6 +237,33 @@ def test_dependabot_alerts_grouped_by_severity() -> None:
     assert "express" in high.detail and "lodash" in high.detail
 
 
+def test_disabled_dependabot_alerts_switch_is_flagged() -> None:
+    routes = healthy_routes()
+    routes[f"/repos/{REPO}/dependabot/alerts?state=open&per_page=100"] = (
+        404,
+        {"message": "Not Found"},
+    )
+    routes[f"/repos/{REPO}/vulnerability-alerts"] = (404, None)
+
+    report = build(routes)
+
+    finding = next(f for f in report.findings if f.check == "dependabot")
+    assert finding.severity == "high"
+    assert finding.key == "dependabot:disabled"
+    assert report.checks["dependabot"] == "fail"
+
+
+def test_dependabot_alerts_404_with_enabled_switch_is_skipped() -> None:
+    routes = healthy_routes()
+    routes[f"/repos/{REPO}/dependabot/alerts?state=open&per_page=100"] = (404, None)
+    routes[f"/repos/{REPO}/vulnerability-alerts"] = (204, None)
+
+    report = build(routes)
+
+    assert not [f for f in report.findings if f.check == "dependabot"]
+    assert report.checks["dependabot"] == "skipped"
+
+
 def test_code_scanning_error_maps_to_high() -> None:
     routes = healthy_routes()
     routes[f"/repos/{REPO}/code-scanning/alerts?state=open&per_page=100"] = (
@@ -255,6 +282,23 @@ def test_unreadable_api_returns_single_high_finding() -> None:
     assert report.findings[0].check == "api"
     assert report.findings[0].severity == "high"
     assert report.checks == {"api": "fail"}
+
+
+def test_api_failure_never_reports_baseline_findings_as_resolved() -> None:
+    routes = healthy_routes()
+    routes[f"/repos/{REPO}/secret-scanning/alerts?state=open&per_page=100"] = (
+        200,
+        [{"secret_type_display_name": "Stripe API key"}],
+    )
+    baseline = {f.fingerprint: f.title for f in build(routes).findings}
+    assert baseline
+
+    broken = build({})
+    assert broken.checks["api"] == "fail"
+
+    new, resolved = gp.new_and_resolved(broken, baseline)
+    assert [f.check for f in new] == ["api"]
+    assert resolved == []
 
 
 def test_prometheus_output_exposes_findings_and_checks() -> None:
@@ -281,8 +325,38 @@ def test_telegram_escapes_html() -> None:
     assert "&lt;script&gt;" in message
 
 
+def test_telegram_does_not_say_all_clear_while_findings_remain() -> None:
+    routes = healthy_routes()
+    routes[f"/repos/{REPO}/secret-scanning/alerts?state=open&per_page=100"] = (
+        200,
+        [{"secret_type_display_name": "Stripe API key"}],
+    )
+    report = build(routes)
+
+    message = gp.render_telegram(report, new=[], resolved=["a fixed finding"])
+
+    assert "All clear" not in message
+    assert "No new findings" in message
+    assert "1 open finding" in message
+
+
+def test_telegram_does_not_say_all_clear_when_a_check_is_not_green() -> None:
+    routes = healthy_routes()
+    routes.pop(f"/repos/{REPO}/actions/permissions/workflow")
+    routes.pop(f"/repos/{REPO}/actions/permissions")
+    report = build(routes)
+    assert report.total == 0
+    assert report.checks["actions"] == "skipped"
+
+    message = gp.render_telegram(report, new=[], resolved=["a fixed finding"])
+
+    assert "All clear" not in message
+    assert "1 check(s) not green" in message
+
+
 def test_expected_checks_from_ci_excludes_push_only_jobs() -> None:
-    checks = gp.expected_checks_from_ci(".github/workflows/ci.yml")
+    root = Path(__file__).resolve().parents[2]
+    checks = gp.expected_checks_from_ci(str(root / gp.CI_WORKFLOW))
     assert ".env Parser Contract" in checks
     assert "Deploy Check" not in checks
 
@@ -342,12 +416,30 @@ def test_github_tries_the_fallback_token(monkeypatch) -> None:
 
     def fake_request(_self, _url, token, github=True):
         calls.append(token)
-        return (200 if token == FALLBACK_TOKEN else 403), {}
+        return (200 if token == FALLBACK_TOKEN else 403), {}, None
 
     monkeypatch.setattr(gp.GitHub, "_request", fake_request)
     status, _ = gp.GitHub(token=PRIMARY_TOKEN, fallback=FALLBACK_TOKEN).get("/x")
     assert status == 200
     assert calls == [PRIMARY_TOKEN, FALLBACK_TOKEN]
+
+
+def test_get_follows_link_pagination(monkeypatch) -> None:
+    first = "https://api.github.com/items?per_page=100"
+    second = first + "&page=2"
+    pages = {
+        first: (200, [{"id": 1}], f'<{second}>; rel="next"'),
+        second: (200, [{"id": 2}], None),
+    }
+
+    def fake_request(_self, url, token, github=True):
+        return pages[url]
+
+    monkeypatch.setattr(gp.GitHub, "_request", fake_request)
+    assert gp.GitHub().get("/items?per_page=100") == (
+        200,
+        [{"id": 1}, {"id": 2}],
+    )
 
 
 def test_unreadable_check_never_resolves_its_previous_findings() -> None:
@@ -400,6 +492,25 @@ def test_public_fetch_drops_github_headers(monkeypatch) -> None:
     assert captured["accept"] == "application/json"
     assert "authorization" not in captured
     assert "x-github-api-version" not in captured
+
+
+def test_invalid_json_on_http_200_degrades_instead_of_crashing(monkeypatch) -> None:
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b"<html>proxy error</html>"
+
+    monkeypatch.setattr(
+        gp.urllib.request, "urlopen", lambda req, **kwargs: FakeResponse()
+    )
+    assert gp.GitHub().get_public(SCORECARD_URL) == (200, None)
 
 
 def test_token_scope_403_is_reported_not_hidden() -> None:
@@ -495,6 +606,24 @@ def test_ruleset_drift_is_flagged_and_matching_policy_is_clean() -> None:
     assert len(drift) == 1
     assert drift[0].severity == "high"
     assert "bypass_actors" in drift[0].detail
+
+
+def test_ruleset_drift_flags_keys_missing_from_live_snapshot() -> None:
+    routes = healthy_routes()
+    expected = gp.ruleset_snapshot(_ruleset_detail(routes))
+    expected["visibility"] = "private"  # committed, but absent from the live API
+
+    report = gp.collect(
+        REPO,
+        FakeGitHub(routes),
+        expected_checks={"lint", "test"},
+        include_scorecard=False,
+        expected_ruleset=expected,
+    )
+
+    drift = [f for f in report.findings if f.key == "ruleset:drift"]
+    assert len(drift) == 1
+    assert "visibility" in drift[0].detail
 
 
 def test_committed_ruleset_matches_ci_required_checks() -> None:

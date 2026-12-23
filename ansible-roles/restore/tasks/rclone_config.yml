@@ -28,6 +28,23 @@
   no_log: true
   when: rclone_config_stat.stat.exists | default(false)
 
+# Older deploys ran rclone as root at least once; an OAuth token refresh then
+# rewrote the config as root:root 0600 and the ubuntu-run rclone broke. Repair
+# ownership before any rclone call, whether or not a local copy exists.
+- name: Check existing remote rclone config
+  ansible.builtin.stat:
+    path: /home/ubuntu/.config/rclone/rclone.conf
+  register: rclone_config_existing
+
+- name: Keep rclone config owned by ubuntu
+  become: true
+  ansible.builtin.file:
+    path: /home/ubuntu/.config/rclone/rclone.conf
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+  when: rclone_config_existing.stat.exists
+
 - name: Validate rclone crypt password
   ansible.builtin.assert:
     that:

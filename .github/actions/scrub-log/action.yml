@@ -81,12 +81,16 @@ runs:
             if key in SECRET_KEYS and len(value) >= 8:
                 vals.add(value)
 
+        # Longest first: when one secret contains another, replacing the short
+        # substring first would leave a partial secret.
+        ordered = sorted(vals, key=len, reverse=True)
+
         for path in paths:
             try:
                 data = open(path, errors="replace").read()
             except OSError:
                 continue
-            for v in vals:
+            for v in ordered:
                 data = data.replace(v, "***")
             try:
                 open(path, "w").write(data)

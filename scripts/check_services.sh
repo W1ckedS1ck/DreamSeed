@@ -72,11 +72,21 @@ else
     _local_fail=1
 fi
 
-# Auto-detect PHP version
+# Auto-detect PHP version from the RUNNING FPM unit. The pool.d glob is only a
+# fallback: stale pool configs survive PHP upgrades and the glob's last match is
+# lexical (8.9 sorts after 8.10), which used to pick the wrong version and
+# report the real FPM as down (blocking the deploy).
 PHP_VER=""
-for v in /etc/php/*/fpm/pool.d/www.conf; do
-    [[ -f "$v" ]] && PHP_VER=$(echo "$v" | sed 's|/etc/php/||; s|/fpm/pool.d/www.conf||')
-done
+_fpm_unit=$(systemctl list-units --type=service --state=running --plain --no-legend 'php*-fpm.service' 2>/dev/null | awk 'NR==1 {print $1}' || true)
+if [[ -n "$_fpm_unit" ]]; then
+    PHP_VER="${_fpm_unit#php}"
+    PHP_VER="${PHP_VER%-fpm.service}"
+fi
+if [[ -z "$PHP_VER" ]]; then
+    for v in /etc/php/*/fpm/pool.d/www.conf; do
+        [[ -f "$v" ]] && PHP_VER=$(echo "$v" | sed 's|/etc/php/||; s|/fpm/pool.d/www.conf||')
+    done
+fi
 [[ -z "$PHP_VER" ]] && PHP_VER="8.3"
 
 # --- Services (tier split) ---
@@ -130,7 +140,7 @@ if [[ "${ENV:-}" == prod* ]]; then
     fi
 else
     if [[ "$_tbg" == "active" ]]; then
-        echo "  ⚠ telegram-bot active on non-prod (duplicate poller risk) — $ENV"
+        echo "  ⚠ telegram-bot active on non-prod (duplicate poller risk) — ${ENV:-unknown}"
         export_metric 'service_status{service="telegram-bot"} 0'
     else
         echo "  ✓ telegram-bot (expected inactive on non-prod)"

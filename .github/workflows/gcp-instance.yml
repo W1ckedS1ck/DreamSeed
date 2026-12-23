@@ -151,8 +151,9 @@ jobs:
           CONFIRM: ${{ inputs.confirm }}
         run: |
           set -euo pipefail
-          if [ "$CONFIRM" != "destroy gcp" ]; then
-            echo "::error::refusing to destroy: type \"destroy dev-gcp\" in the confirm field"
+          EXPECTED_CONFIRM="destroy gcp"
+          if [ "$CONFIRM" != "$EXPECTED_CONFIRM" ]; then
+            echo "::error::refusing to destroy: type \"$EXPECTED_CONFIRM\" in the confirm field"
             exit 1
           fi
 

@@ -10,6 +10,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import github_posture as gp
@@ -70,6 +72,20 @@ def test_load_baseline_reads_fingerprints_and_ignores_bad_input(
     broken = tmp_path / "broken.json"
     broken.write_text("not json", encoding="utf-8")
     assert lib.load_baseline(str(broken)) == {}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["[]", '{"findings": [null]}', '{"findings": "oops"}'],
+)
+def test_load_baseline_rejects_valid_json_with_the_wrong_shape(
+    tmp_path: Path, payload: str
+) -> None:
+    baseline_file = tmp_path / "baseline.json"
+    baseline_file.write_text(payload, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"baseline|findings"):
+        lib.load_baseline(str(baseline_file))
 
 
 def test_new_and_resolved_respects_unavailable_checks() -> None:

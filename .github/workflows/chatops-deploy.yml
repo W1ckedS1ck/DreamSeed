@@ -15,7 +15,10 @@ permissions:
 
 concurrency:
   group: chatops
-  cancel-in-progress: true
+  # Never cancel in progress: a newer comment could kill a run in the middle of
+  # `gh workflow run`, losing the reaction/reply for the older command. Queued
+  # runs are cheap (most comments are ignored in seconds), so serialize instead.
+  cancel-in-progress: false
 
 jobs:
   dispatch:

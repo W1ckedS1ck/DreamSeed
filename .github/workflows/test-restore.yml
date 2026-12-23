@@ -262,6 +262,30 @@ jobs:
           ssh ubuntu@"$SERVER_IP" "sudo mysql -e 'DROP DATABASE modx_db; CREATE DATABASE modx_db;'" || true
           # FLUSHALL/FLUSHDB are renamed off (redis.conf hardening), so clear via scan+del
           ssh ubuntu@"$SERVER_IP" "redis-cli --scan | xargs -r redis-cli del >/dev/null; echo \"Redis cleared — keys remaining: \$(redis-cli dbsize)\"" || true
+          # The destroy commands above are best-effort (|| true) so one busy
+          # file can't abort the drill early, but the restore is only meaningful
+          # if the disaster really happened. Assert it, and fail otherwise.
+          echo "=== Verifying the disaster is real ==="
+          FAILED=0
+          if ssh ubuntu@"$SERVER_IP" "test -e /var/www/html/index.php"; then
+            echo "::error::/var/www/html/index.php still exists after destroy"
+            FAILED=1
+          fi
+          TABLES=$(ssh ubuntu@"$SERVER_IP" "sudo mysql -N -B -e \"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='modx_db'\"" || echo "unknown")
+          echo "modx_db tables after destroy: $TABLES"
+          if [ "$TABLES" != "0" ]; then
+            echo "::error::modx_db still has tables after destroy ($TABLES)"
+            FAILED=1
+          fi
+          REDIS_KEYS=$(ssh ubuntu@"$SERVER_IP" "redis-cli dbsize" || echo "unknown")
+          echo "Redis keys after destroy: $REDIS_KEYS"
+          if [ "$REDIS_KEYS" != "0" ]; then
+            echo "::error::Redis still has keys after destroy ($REDIS_KEYS)"
+            FAILED=1
+          fi
+          if [ "$FAILED" -ne 0 ]; then
+            exit 1
+          fi
 
       # --- Restore path 1: local backups (present on server) ---
       - name: Restore (LOCAL) via RESTORE_ALL.sh
@@ -400,9 +424,15 @@ jobs:
           SERVER_IP: ${{ steps.server-ip.outputs.ip }}
         shell: bash
         run: |
+          # Fail on the test script's status, not on grep's: tee/grep succeed
+          # even when the script exits non-zero, so capture PIPESTATUS[0].
+          set +e
           SSH_KEY="${SSH_KEY:-${HOME}/.ssh/deploy_key}"
           DB_NAME=modx_db .github/scripts/test-restored-server.sh "$SERVER_IP" 2>&1 | tee /dev/stderr | grep -E '^(test_summary|test_fails|cloud_tiles)=' >> "$GITHUB_OUTPUT"
+          rc=${PIPESTATUS[0]}
+          set -e
           echo "ts_tests=$(date +%s)" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
       # --- Phase 3: screenshot (taken right before teardown; shown inline in the
       #     publish-preview job below, like deploy.yml — no download link) ---
@@ -697,7 +727,9 @@ jobs:
     # Publish whenever a server actually existed (screenshot captured before
     # teardown) — even when the restore test failed, so the evidence is visible
     # under the spoiler instead of a dead "Download screenshot" link.
-    if: needs.restore-test.outputs.server_ip != '' && needs.restore-test.outputs.screenshot == 'yes'
+    # always(): without it the implicit success() would skip this job exactly
+    # when the restore test failed, contradicting the comment above.
+    if: always() && needs.restore-test.outputs.server_ip != '' && needs.restore-test.outputs.screenshot == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -728,8 +760,8 @@ jobs:
           done
 
       # Pages artifacts replace the whole site: absorb the newest live-site
-      # artifacts (union of what is/recently was published by both workflows),
-      # then add this run's files — publishing can only ever grow the site.
+      # artifacts (union of what was recently published by every Pages
+      # publisher), then add this run's files — publishing can only grow.
       - name: Merge with the currently live site
         env:
           GH_TOKEN: ${{ github.token }}
@@ -738,12 +770,34 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/pages-site
           gh run download "$GITHUB_RUN_ID" -n pages-own -D /tmp/pages-site
-          IDS=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=github-pages&per_page=20" --jq '([.artifacts[] | select(.expired == false) | .workflow_run.id] | unique | .[0:9] | .[])')
+          # Newest artifacts first (explicit sort, never API order).
+          IDS=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=github-pages&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[].workflow_run.id' \
+            | awk '!seen[$0]++')
           merged=0
           for id in $IDS; do
             if [ "$id" = "$GITHUB_RUN_ID" ]; then
               continue
             fi
+            if [ "$merged" -ge 9 ]; then
+              break
+            fi
+            # Provenance: any workflow run can upload an artifact named
+            # `github-pages`, so only accept this repo's own Pages publishers
+            # on main/dev before untarring anything into the site.
+            meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.name, .head_branch, .event] | @tsv' 2>/dev/null) || {
+              echo "::warning::could not resolve run $id — skipping its artifact"
+              continue
+            }
+            IFS=$'\t' read -r run_name run_branch run_event <<< "$meta"
+            case "$run_name" in
+              "[M] Deploy"|"[B] Restore Test"|"[Docs] Code Map + Wiki Sync") ;;
+              *) echo "::warning::run $id is '$run_name' (${run_branch:-?}, $run_event) — not a Pages publisher, skipping"; continue ;;
+            esac
+            case "$run_branch" in
+              main|dev) ;;
+              *) echo "::warning::run $id is from branch '${run_branch:-none}' — not main/dev, skipping"; continue ;;
+            esac
             dl="/tmp/pages-site-live-$id"
             if ! gh run download "$id" -n github-pages -D "$dl"; then
               echo "::warning::could not download live site artifact from run $id"
@@ -752,6 +806,16 @@ jobs:
             # upload-pages-artifact ships one tarball, not loose files — unpack
             # it, or the union would copy artifact.tar instead of the site.
             mkdir -p "$dl/site"
+            # Reject absolute paths and `..` members before extracting: a
+            # crafted archive must not write outside $dl/site.
+            if ! members=$(tar -tf "$dl/artifact.tar"); then
+              echo "::warning::could not list live site artifact from run $id"
+              continue
+            fi
+            if grep -Eq '(^/|(^|/)\.\.(/|$))' <<< "$members"; then
+              echo "::warning::unsafe paths in live site artifact from run $id"
+              continue
+            fi
             if ! tar -xf "$dl/artifact.tar" -C "$dl/site"; then
               echo "::warning::could not unpack live site artifact from run $id"
               continue

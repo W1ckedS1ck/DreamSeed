@@ -12,6 +12,11 @@ on:
         description: 'Prod confirmation — type "rollback <environment>" (e.g. "rollback prod-hetz")'
         required: false
         type: string
+      force:
+        description: 'Roll back even if a deploy is in progress on the target (dangerous)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +36,7 @@ jobs:
       name: ${{ startsWith(inputs.environment, 'prod') && 'production' || '' }}
     permissions:
       contents: read
+      actions: read # list in-progress deploy runs before restoring
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -110,6 +116,52 @@ jobs:
           fi
           echo "Prod rollback confirmed ($TARGET_ENV)"
 
+      # Restoring under a running deploy races: deploy playbooks that run after
+      # this point (DB import, cache clears, service restarts) would overwrite
+      # the restored data or leave the box half-restored. The marker is written
+      # by playbook-01 and removed at the end of a deploy; a crashed deploy can
+      # leave it behind stale, hence the explicit force=true escape hatch.
+      # The active-run list below is advisory only: it is repo-wide, so
+      # unrelated environments are expected and must not fail the rollback.
+      - name: Check for in-progress deploy
+        env:
+          SERVER_IP: ${{ steps.server-ip.outputs.ip }}
+          FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          rc=0
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 \
+            -i ~/.ssh/deploy_key ubuntu@"$SERVER_IP" \
+            'sudo test -f /run/dreamseed/deploying' || rc=$?
+          case "$rc" in
+            0)
+              if [[ "$FORCE" == "true" ]]; then
+                echo "::warning::deploy marker present on $SERVER_IP but force=true — continuing"
+              else
+                echo "::error::a deploy is running on $SERVER_IP (/run/dreamseed/deploying) — re-run with force=true to roll back anyway"
+                exit 1
+              fi
+              ;;
+            1) echo "No deploy marker on $SERVER_IP" ;;
+            *)
+              # 255 = ssh could not connect; any other code means we cannot
+              # tell whether a deploy is running and must not guess.
+              echo "::error::cannot check /run/dreamseed/deploying on $SERVER_IP (ssh exit $rc)"
+              exit 1
+              ;;
+          esac
+
+          # A deploy that has not reached playbook-01 yet (queued, or waiting
+          # for the production approval) has no marker on the server.
+          gh run list --workflow deploy.yml --repo "$REPO" --limit 30 \
+            --json databaseId,status,headBranch,displayTitle \
+            --jq '.[] | select(.status != "completed") | "\(.databaseId) \(.status) \(.headBranch) \(.displayTitle)"' \
+            | while read -r run; do
+                echo "::warning::deploy run still active: $run"
+              done || echo "::warning::could not list active deploy runs"
+
       - name: Restore latest backup
         id: restore
         env:
@@ -182,6 +234,18 @@ jobs:
           echo "HTTPS health check failed (HTTP was OK, SSL may be broken)"
           exit 1
 
+      # HTTP 200 only proves nginx+PHP answered once: an empty DB, dead
+      # MariaDB/Redis or a missing timer still returns a page. Reuse the restore
+      # drill's checker (content rows, DB tables, PHP-FPM, Redis, Promtail,
+      # timers); it exits non-zero on any [FAIL], and the notification/summary
+      # below treat that as "site unhealthy".
+      - name: Verify restored server (services + DB)
+        id: verify
+        if: steps.health.outcome == 'success'
+        env:
+          SERVER_IP: ${{ steps.server-ip.outputs.ip }}
+        run: .github/scripts/test-restored-server.sh "$SERVER_IP"
+
       # Restored files may be cached at the edge under the same URLs.
       - name: Purge Cloudflare cache
         if: steps.health.outcome == 'success'
@@ -218,7 +282,8 @@ jobs:
         run: |
           RESTORE="${{ steps.restore.outcome }}"
           HEALTH="${{ steps.health.outcome }}"
-          if [[ "$RESTORE" == "success" && "$HEALTH" == "success" ]]; then
+          VERIFY="${{ steps.verify.outcome }}"
+          if [[ "$RESTORE" == "success" && "$HEALTH" == "success" && "$VERIFY" == "success" ]]; then
             STATUS="✅ ROLLBACK OK"
           elif [[ "$RESTORE" != "success" ]]; then
             STATUS="❌ RESTORE FAILED"
@@ -253,7 +318,8 @@ jobs:
         run: |
           RESTORE="${{ steps.restore.outcome }}"
           HEALTH="${{ steps.health.outcome }}"
-          if [[ "$RESTORE" == "success" && "$HEALTH" == "success" ]]; then
+          VERIFY="${{ steps.verify.outcome }}"
+          if [[ "$RESTORE" == "success" && "$HEALTH" == "success" && "$VERIFY" == "success" ]]; then
             STATUS="✅ ROLLBACK OK"
           elif [[ "$RESTORE" != "success" ]]; then
             STATUS="❌ RESTORE FAILED"

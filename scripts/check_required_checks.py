@@ -12,6 +12,7 @@ guard therefore validates the whole ruleset shape returned by the API.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import sys
@@ -126,10 +127,23 @@ def required_checks(ruleset: dict[str, Any]) -> set[str]:
     return contexts
 
 
+def _matches_any(patterns: list[str], targets: set[str]) -> bool:
+    return any(
+        fnmatch.fnmatchcase(target, pattern)
+        for pattern in patterns
+        for target in targets
+    )
+
+
 def applies_to_default_branch(
     ruleset: dict[str, Any], default_branch: str | None
 ) -> bool:
-    """Check target/conditions, including GitHub's ~DEFAULT_BRANCH sentinel."""
+    """Check target/conditions, including GitHub's ~DEFAULT_BRANCH sentinel.
+
+    GitHub matches a ref when it matches at least one include pattern and no
+    exclude pattern, so an exclude always wins. Patterns are fnmatch globs
+    (e.g. refs/heads/*), not literal names.
+    """
     conditions = ruleset.get("conditions")
     if not isinstance(conditions, dict):
         return False
@@ -139,12 +153,12 @@ def applies_to_default_branch(
     include, exclude = ref_name.get("include"), ref_name.get("exclude")
     if not isinstance(include, list) or not isinstance(exclude, list):
         return False
-    included = {item for item in include if isinstance(item, str)}
-    excluded = {item for item in exclude if isinstance(item, str)}
+    included = [item for item in include if isinstance(item, str)]
+    excluded = [item for item in exclude if isinstance(item, str)]
     targets = {DEFAULT_BRANCH_REF}
     if default_branch:
-        targets.add(default_branch)
-    return bool((included - excluded) & targets)
+        targets |= {default_branch, f"refs/heads/{default_branch}"}
+    return _matches_any(included, targets) and not _matches_any(excluded, targets)
 
 
 def find_violations(
@@ -188,17 +202,28 @@ def find_violations(
 
 def ci_job_names() -> set[str]:
     with open(CI_WORKFLOW, encoding="utf-8") as fh:
-        workflow = yaml.safe_load(fh)
-    # GitHub falls back to the job id when a job has no explicit name.
-    return {job.get("name", job_id) for job_id, job in workflow["jobs"].items()}
+        try:
+            workflow = yaml.safe_load(fh)
+        except yaml.YAMLError as exc:
+            raise RuntimeError(f"invalid YAML in {CI_WORKFLOW}: {exc}") from exc
+    jobs = workflow.get("jobs") if isinstance(workflow, dict) else None
+    if not isinstance(jobs, dict):
+        raise RuntimeError(f"{CI_WORKFLOW} has no jobs mapping")
+    names = set()
+    for job_id, job in jobs.items():
+        if not isinstance(job, dict):
+            raise RuntimeError(f"{CI_WORKFLOW}: job {job_id!r} is not a mapping")
+        # GitHub falls back to the job id when a job has no explicit name.
+        names.add(str(job.get("name", job_id)))
+    return names
 
 
 def main() -> int:
     repo = os.environ.get("GITHUB_REPOSITORY", "W1ckedS1ck/DreamSeed")
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    expected = ci_job_names() - PUSH_ONLY
 
     try:
+        expected = ci_job_names() - PUSH_ONLY
         ruleset = fetch_ruleset(repo, token)
         # The live ruleset uses GitHub's ~DEFAULT_BRANCH sentinel. Only query
         # repo metadata when conditions name the branch literally.

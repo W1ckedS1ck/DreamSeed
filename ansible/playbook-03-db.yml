@@ -7,7 +7,9 @@
   pre_tasks:
     - name: Use cached php_version fact (fallback from playbook-01)
       ansible.builtin.set_fact:
-        php_version: "{{ ansible_facts['php_version'] | default(php_version) }}"
+        # major.minor only: apt paths are /etc/php/8.3, never /etc/php/8.3.38
+        # (also normalizes a stale fact-cache entry from an older deploy).
+        php_version: "{{ (ansible_facts['php_version'] | default(php_version)).split('.')[:2] | join('.') }}"
 
     - name: Validate db_prefix and db_name format
       ansible.builtin.include_tasks: ../ansible-roles/backup/tasks/validate_db_vars.yml

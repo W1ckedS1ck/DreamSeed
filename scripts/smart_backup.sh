@@ -49,8 +49,24 @@ PROJECT_TMP=""
 TILES_TMP=""
 
 # ==== Lock against parallel runs ====
-trap 'rm -f "${PROJECT_TMP:-}" "${TMP_DB_BACKUP:-}" "${TILES_TMP:-}" 2>/dev/null || true; exec 9>&-' EXIT
-LOCK_DIR="${HOME:-/tmp}/.locks"
+_cleanup_tmp() {
+    rm -f "${PROJECT_TMP:-}" "${TMP_DB_BACKUP:-}" "${TILES_TMP:-}" 2>/dev/null || true
+}
+trap '_cleanup_tmp; exec 9>&-' EXIT
+# INT/TERM: remove partial .tmp files and exit 128+signal, so cron/systemd see
+# an interruption (the EXIT trap then runs cleanup once more, which is safe).
+trap '_cleanup_tmp; log_ts "⚠️ Backup interrupted (SIGINT)"; exit 130' INT
+trap '_cleanup_tmp; log_ts "⚠️ Backup interrupted (SIGTERM)"; exit 143' TERM
+# Cron runs with HOME=/home/ubuntu, `sudo bash` with HOME=/root (SUDO_USER=ubuntu):
+# resolve the invoking user's home so both take the SAME lock.
+_lock_home() {
+    local h=""
+    if [[ -n "${SUDO_USER:-}" ]]; then
+        h=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6) || true
+    fi
+    printf '%s' "${h:-${HOME:-/tmp}}"
+}
+LOCK_DIR="$(_lock_home)/.locks"
 mkdir -p "$LOCK_DIR" && chmod 700 "$LOCK_DIR"
 LOCK_FILE="$LOCK_DIR/smart_backup.lock"
 exec 9>"$LOCK_FILE"
@@ -76,7 +92,11 @@ if ! [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]]; then
 fi
 
 # ==== Pre-flight: disk space check ====
-AVAILABLE_MB=$(df "$BACKUP_DIR" | tail -1 | awk '{printf "%.0f", $4/1024}')
+AVAILABLE_MB=$(df "$BACKUP_DIR" 2>/dev/null | tail -1 | awk '{printf "%.0f", $4/1024}' || true)
+if ! [[ "$AVAILABLE_MB" =~ ^[0-9]+$ ]]; then
+    log_ts "❌ Cannot parse free disk space from df output: '${AVAILABLE_MB}'"
+    exit 1
+fi
 if [ "$AVAILABLE_MB" -lt 500 ]; then
     MSG="🔴 <b>BACKUP BLOCKED</b> — $ENV_DISPLAY_ESCAPED
 Disk space critical: ${AVAILABLE_MB}MB available (need ≥500MB)
@@ -165,11 +185,16 @@ log_ts "Tiles: $TILES_STATUS"
 DB_STATUS=""
 
 TMP_DB_BACKUP="$(mktemp "$BACKUP_DIR/db/.tmp_db_XXXXXX.sql.gz")"
+# pipefail off: DUMP_RC must keep BOTH statuses (mysqldump may fail while gzip
+# succeeds). -e off too: a gzip failure (disk full) would otherwise abort the
+# script before DUMP_RC is read — no log line, no Telegram alert.
 set +o pipefail
+set +e
 timeout 1800 mysqldump --single-transaction --routines --events --triggers \
     --ignore-table="${DB_NAME}.${MODX_TABLE_PREFIX:-modx_}session" \
     "$DB_NAME" | gzip >"$TMP_DB_BACKUP"
 DUMP_RC=("${PIPESTATUS[@]}")
+set -e
 set -o pipefail
 
 if [ "${DUMP_RC[0]}" -eq 0 ] && [ "${DUMP_RC[1]}" -eq 0 ] && [ -s "$TMP_DB_BACKUP" ]; then
@@ -182,7 +207,12 @@ if [ "${DUMP_RC[0]}" -eq 0 ] && [ "${DUMP_RC[1]}" -eq 0 ] && [ -s "$TMP_DB_BACKU
     rotate_files "$BACKUP_DIR/db/db_*.sql.gz" "$DB_KEEP"
 else
     rm -f "$TMP_DB_BACKUP"
-    DB_STATUS="❌ Database dump failed"
+    TMP_DB_BACKUP=""
+    if [ "${DUMP_RC[1]:-0}" -ne 0 ]; then
+        DB_STATUS="❌ Database backup failed (gzip rc=${DUMP_RC[1]} — disk full?)"
+    else
+        DB_STATUS="❌ Database dump failed (mysqldump rc=${DUMP_RC[0]})"
+    fi
 fi
 log_ts "DB: $DB_STATUS"
 

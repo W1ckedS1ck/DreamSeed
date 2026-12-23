@@ -10,7 +10,16 @@ source "$SCRIPT_DIR/common_functions.sh"
 load_env "$SCRIPT_DIR/.env"
 
 # ==== Lock against parallel runs (slow tile uploads can outlast the cron) ====
-LOCK_DIR="${HOME:-/tmp}/.locks"
+# Cron runs with HOME=/home/ubuntu, `sudo bash` with HOME=/root (SUDO_USER=ubuntu):
+# resolve the invoking user's home so both take the SAME lock.
+_lock_home() {
+    local h=""
+    if [[ -n "${SUDO_USER:-}" ]]; then
+        h=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6) || true
+    fi
+    printf '%s' "${h:-${HOME:-/tmp}}"
+}
+LOCK_DIR="$(_lock_home)/.locks"
 mkdir -p "$LOCK_DIR" && chmod 700 "$LOCK_DIR"
 LOCK_FILE="$LOCK_DIR/upload_gdrive.lock"
 exec 8>"$LOCK_FILE"
@@ -79,6 +88,10 @@ UPLOAD_MSG=""
 upload_new_files() {
     local local_dir="$1" glob="$2" remote_dir="$3" timeout="$4" label="$5"
     local files base existing_present _cloud_prefix
+    # Scope the per-section timeout to this function. An `export` leaked the
+    # last section's value into later sections and into prune deletes.
+    # shellcheck disable=SC2034 # read by rclone_retry via bash dynamic scoping
+    local RCLONE_CMD_TIMEOUT="$timeout"
     files=$(find "$local_dir" -maxdepth 1 -type f -name "$glob" -printf '%f\n' 2>/dev/null | sort -r || true)
     [ -z "$files" ] && {
         echo "  $label: ⚠️ no backups found"
@@ -90,7 +103,6 @@ upload_new_files() {
         _cloud_prefix="${remote_dir#"$REMOTE_BASE"/}"
         existing_present=$(awk -v p="$_cloud_prefix" 'index($0,p)==1{print substr($0,length(p)+1)}' "$CLOUD_LISTING_FILE")
     fi
-    export RCLONE_CMD_TIMEOUT="$timeout"
 
     while IFS= read -r base; do
         if grep -qxF "$base" <<< "$existing_present"; then

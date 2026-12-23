@@ -44,7 +44,6 @@ fetch_and_format() {
     json_tmp=$(mktemp "${HOME:?}/.tmp_bs_json_XXXXXX")
     py_tmp=$(mktemp "${HOME:?}/.tmp_bs_py_XXXXXX")
     _LIST_TMPFILES+=("$json_tmp" "$py_tmp")
-    curl -s "$API/$endpoint" --config <(bu_auth) >"$json_tmp"
 
     cat >"$py_tmp" <<'PYEOF'
 import sys, json, re
@@ -123,7 +122,14 @@ PYEOF
 
     echo -e "${CYAN}${label}${NC}"
     printf "${CYAN}%*s${NC}\n" "${#label}" | tr ' ' '─'
-    python3 "$py_tmp" "$json_tmp"
+    # An HTTP error body is not JSON: -f keeps it out, and the python guard keeps
+    # one broken endpoint from aborting the whole inventory under set -e.
+    if curl -fsS "$API/$endpoint" --config <(bu_auth) >"$json_tmp"; then
+        python3 "$py_tmp" "$json_tmp" ||
+            echo "  ⚠ could not parse the $label response from the API" >&2
+    else
+        echo "  ⚠ could not fetch $label from the Better Stack API" >&2
+    fi
 }
 
 fetch_and_format "monitors" "MONITORS"
@@ -132,26 +138,26 @@ fetch_and_format "outgoing-webhooks" "OUTGOING WEBHOOKS"
 fetch_and_format "status-pages" "STATUS PAGES"
 
 # Sections and resources are children of the (single) status page.
-sp_json=$(curl -s "$API/status-pages" --config <(bu_auth))
-SP_ID=$(python3 -c "import sys,json; d=json.load(sys.stdin).get('data',[]); print(d[0]['id'] if d else '')" <<<"$sp_json" 2>/dev/null)
+sp_json=$(curl -fsS "$API/status-pages" --config <(bu_auth) || true)
+SP_ID=$(python3 -c "import sys,json; d=json.load(sys.stdin).get('data',[]); print(d[0]['id'] if d else '')" <<<"$sp_json" 2>/dev/null || true)
 
 if [[ -n "$SP_ID" ]]; then
     label="STATUS PAGE SECTIONS"
     echo -e "${CYAN}${label}${NC}"
     printf "${CYAN}%*s${NC}\n" "${#label}" | tr ' ' '─'
-    sections_json=$(curl -s "$API/status-pages/$SP_ID/sections?per_page=50" --config <(bu_auth))
+    sections_json=$(curl -fsS "$API/status-pages/$SP_ID/sections?per_page=50" --config <(bu_auth) || true)
     python3 -c "
 import sys, json
 for s in json.load(sys.stdin).get('data', []):
     a = s['attributes']
     print('  %s (position %s)' % (a.get('name', '-'), a.get('position', '-')))
-" <<<"$sections_json"
+" <<<"$sections_json" || echo "  ⚠ could not read status page sections" >&2
     echo
 
     label="STATUS PAGE RESOURCES"
     echo -e "${CYAN}${label}${NC}"
     printf "${CYAN}%*s${NC}\n" "${#label}" | tr ' ' '─'
-    resources_json=$(curl -s "$API/status-pages/$SP_ID/resources?per_page=50" --config <(bu_auth))
+    resources_json=$(curl -fsS "$API/status-pages/$SP_ID/resources?per_page=50" --config <(bu_auth) || true)
     python3 -c "
 import sys, json
 for r in json.load(sys.stdin).get('data', []):
@@ -164,7 +170,7 @@ for r in json.load(sys.stdin).get('data', []):
         a.get('status_page_section_id', '-')))
     if a.get('explanation'):
         print('    %s' % a['explanation'])
-" <<<"$resources_json"
+" <<<"$resources_json" || echo "  ⚠ could not read status page resources" >&2
     echo
 fi
 

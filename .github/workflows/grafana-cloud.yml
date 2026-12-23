@@ -92,14 +92,30 @@ jobs:
           # plan/apply on this runner while keeping state in Terraform Cloud.
           WS_NAME="dreamseed-grafana-cloud-${WORKSPACE_INPUT}"
           # Token via --config, never -H (argv is visible in ps).
-          WS_ID=$(curl -sS --fail-with-body \
+          WS_JSON=$(curl -sS --fail-with-body \
             --config <(printf 'header = "Authorization: Bearer %s"\n' "$TF_API_TOKEN") \
-            "https://app.terraform.io/api/v2/organizations/DreamSeed/workspaces/${WS_NAME}" \
-            | jq -r '.data.id')
-          if [[ -z "$WS_ID" || "$WS_ID" == "null" ]]; then
+            "https://app.terraform.io/api/v2/organizations/DreamSeed/workspaces/${WS_NAME}")
+          WS_ID=$(jq -r '.data.id // empty' <<< "$WS_JSON")
+          if [[ -z "$WS_ID" ]]; then
             echo "::error::Terraform Cloud workspace ${WS_NAME} not found"
             exit 1
           fi
+          PREV_MODE=$(jq -r '.data.attributes["execution-mode"] // empty' <<< "$WS_JSON")
+          if [[ -z "$PREV_MODE" ]]; then
+            echo "::error::could not read execution-mode of ${WS_NAME} — refusing to switch without a saved value"
+            exit 1
+          fi
+          echo "Previous Terraform execution mode: $PREV_MODE"
+          if [[ "$PREV_MODE" == "local" ]]; then
+            echo "::warning::workspace ${WS_NAME} was ALREADY in local execution mode before this run"
+          fi
+          # Remember the previous mode for the always() restore step: leaving
+          # the workspace in "local" silently queues every future remote run
+          # until someone runs it locally.
+          {
+            echo "TFC_WS_ID=$WS_ID"
+            echo "TFC_PREV_EXEC_MODE=$PREV_MODE"
+          } >> "$GITHUB_ENV"
           curl -sS --fail-with-body -X PATCH \
             --config <(printf 'header = "Authorization: Bearer %s"\n' "$TF_API_TOKEN") \
             -H "Content-Type: application/vnd.api+json" \
@@ -184,6 +200,8 @@ jobs:
         env:
           APPLY_SCOPE: ${{ inputs.apply_scope }}
         run: |
+          # The -target list lives ONLY here: apply consumes the saved plan,
+          # so plan and apply can never drift apart.
           TARGETS=()
           if [[ "$APPLY_SCOPE" == "synthetic-monitoring-only" ]]; then
             TARGETS=(
@@ -193,23 +211,14 @@ jobs:
               -target=grafana_synthetic_monitoring_check.ssl_main
             )
           fi
-          terraform plan -input=false "${TARGETS[@]}"
+          terraform plan -input=false -out=tfplan "${TARGETS[@]}"
 
       - name: Terraform Apply
         working-directory: terraform/grafana
-        env:
-          APPLY_SCOPE: ${{ inputs.apply_scope }}
-        run: |
-          TARGETS=()
-          if [[ "$APPLY_SCOPE" == "synthetic-monitoring-only" ]]; then
-            TARGETS=(
-              -target=grafana_synthetic_monitoring_check.http_main
-              -target=grafana_synthetic_monitoring_check.multi_main
-              -target=grafana_synthetic_monitoring_check.http_grafana
-              -target=grafana_synthetic_monitoring_check.ssl_main
-            )
-          fi
-          terraform apply -auto-approve -input=false "${TARGETS[@]}"
+        # Apply exactly what was planned above (a fresh `terraform apply`
+        # would re-plan against the already-moved state and could apply
+        # something the reviewer never saw).
+        run: terraform apply -input=false tfplan
 
       - name: Verify folder exists
         working-directory: terraform/grafana
@@ -220,6 +229,24 @@ jobs:
       - name: Terraform State Output
         working-directory: terraform/grafana
         run: terraform output -json || echo "No outputs"
+
+      - name: Restore Terraform execution mode
+        if: always()
+        env:
+          TF_API_TOKEN: ${{ secrets.TF_API_TOKEN }}
+        run: |
+          # always(): a failed plan/apply must not leave the workspace in
+          # local mode (future remote runs would sit queued forever).
+          if [[ -z "${TFC_WS_ID:-}" || -z "${TFC_PREV_EXEC_MODE:-}" ]]; then
+            echo "::warning::execution mode was not changed in this run — nothing to restore"
+            exit 0
+          fi
+          curl -sS --fail-with-body -X PATCH \
+            --config <(printf 'header = "Authorization: Bearer %s"\n' "$TF_API_TOKEN") \
+            -H "Content-Type: application/vnd.api+json" \
+            "https://app.terraform.io/api/v2/workspaces/${TFC_WS_ID}" \
+            -d "{\"data\":{\"type\":\"workspaces\",\"attributes\":{\"execution-mode\":\"${TFC_PREV_EXEC_MODE}\"}}}" \
+            | jq -r '"Terraform execution mode restored: " + .data.attributes["execution-mode"]'
 
       - name: Generate Summary
         working-directory: terraform/grafana
@@ -282,3 +309,5 @@ jobs:
           # terraform.tfvars.json holds grafana_cloud_token / sm_access_token.
           # Runner is ephemeral, but shred it to match the pattern of other workflows.
           shred -u terraform/grafana/terraform.tfvars.json 2>/dev/null || rm -f terraform/grafana/terraform.tfvars.json
+          # The saved plan embeds the same sensitive values.
+          rm -f terraform/grafana/tfplan
