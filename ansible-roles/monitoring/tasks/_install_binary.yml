@@ -17,6 +17,7 @@
 #   Omit only when upstream publishes no checksum asset (nginx-exporter).
 # Root-owned work dir: downloading as root into sticky /tmp is a symlink target.
 - name: "Ensure private work dir exists"
+  become: true
   ansible.builtin.file:
     path: /run/dreamseed
     state: directory
@@ -48,6 +49,7 @@
     _monitor_installed_version != monitor_version
   block:
     - name: "Download {{ monitor_bin_name }}"
+      become: true
       ansible.builtin.get_url:
         url: "{{ monitor_download_url }}"
         dest: "/run/dreamseed/{{ monitor_bin_name }}.tar.gz"
@@ -63,6 +65,7 @@
       when: monitor_checksum_url is defined
       block:
         - name: "Fetch checksum list {{ monitor_bin_name }}"
+          become: true
           ansible.builtin.get_url:
             url: "{{ monitor_checksum_url }}"
             dest: "/run/dreamseed/{{ monitor_bin_name }}.sha256sums"
@@ -122,6 +125,7 @@
         - monitor_restart_service | default(true) | bool
 
     - name: "Cleanup temp files: {{ monitor_bin_name }}"
+      become: true
       ansible.builtin.file:
         path: "{{ item }}"
         state: absent
