@@ -769,7 +769,7 @@ NODES = [
             },
             {
                 "path": ".github/workflows/grafana-cloud.yml",
-                "symbol": "terraform apply -auto-approve",
+                "symbol": "terraform apply -input=false tfplan",
             },
         ],
     },
@@ -994,7 +994,7 @@ EDGES = [
             },
             {
                 "path": ".github/workflows/grafana-cloud.yml",
-                "symbol": "terraform apply -auto-approve",
+                "symbol": "terraform apply -input=false tfplan",
             },
         ],
         "note": "drift-detection + terraform-apply manage Cloudflare rulesets; grafana-cloud.yml inits/applies terraform/grafana with tfvars.json from secrets.",
