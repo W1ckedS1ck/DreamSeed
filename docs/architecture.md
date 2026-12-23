@@ -348,13 +348,14 @@ Layer 5 — Secrets:
 ```
 Trigger            Workflow              Jobs
 ───────            ────────              ────
-Push / PR          CI                    12 jobs — 11 on PRs (Deploy Check is
-                                           push-only), 11 required for merge:
+Push / PR          CI                    13 jobs — 11 on PRs (Deploy Check and
+                                           CI Summary are push-only), 11 required
+                                           for merge:
                                            ShellCheck, ansible-lint, actionlint,
                                            Terraform checks (tflint+validate+fmt),
                                            Checkov, Trivy, gitleaks, yamllint,
                                            zizmor, pre-commit, .env parser
-                                           contract, Deploy Check
+                                           contract
                      ────────── 11 required ──────────
 
 Manual dispatch    Deploy                Setup → secrets → deploy.sh / destroy
