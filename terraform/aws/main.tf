@@ -4,8 +4,9 @@ data "http" "cf_ips_v4" {
 
   lifecycle {
     postcondition {
-      condition     = self.status_code == 200 && length(trimspace(self.response_body)) > 0
-      error_message = "Cloudflare ips-v4 fetch failed or returned an empty body — refusing to apply a security group with an empty/garbage allowlist."
+      # A truncated-but-non-empty list would silently lock everyone out.
+      condition     = self.status_code == 200 && length(compact(split("\n", trimspace(self.response_body)))) >= 10
+      error_message = "Cloudflare ips-v4 fetch failed or returned fewer than 10 ranges — refusing to apply a security group with an incomplete allowlist."
     }
   }
 }
@@ -15,8 +16,8 @@ data "http" "cf_ips_v6" {
 
   lifecycle {
     postcondition {
-      condition     = self.status_code == 200 && length(trimspace(self.response_body)) > 0
-      error_message = "Cloudflare ips-v6 fetch failed or returned an empty body — refusing to apply a security group with an empty/garbage allowlist."
+      condition     = self.status_code == 200 && length(compact(split("\n", trimspace(self.response_body)))) >= 5
+      error_message = "Cloudflare ips-v6 fetch failed or returned fewer than 5 ranges — refusing to apply a security group with an incomplete allowlist."
     }
   }
 }

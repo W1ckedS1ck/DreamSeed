@@ -491,6 +491,15 @@ jobs:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
           rclone-conf-base64: ${{ secrets.RCLONE_CONF_BASE64 }}
 
+      - name: Scrub secrets from server logs
+        if: always()
+        uses: $/.github/actions/scrub-log
+        with:
+          log-path: /tmp/restore-logs
+          vault-password: ${{ secrets.VAULT_PASSWORD }}
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          rclone-conf-base64: ${{ secrets.RCLONE_CONF_BASE64 }}
+
       - name: Upload test logs (deploy/destroy/server)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
