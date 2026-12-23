@@ -803,8 +803,8 @@ def expected_checks_from_ci(path: str) -> set[str]:
         for job_id, job in jobs.items()
         if isinstance(job, dict)
     }
-    # Keep in sync with scripts/check_required_checks.py.
-    return names - {"Deploy Check"}
+    # Keep in sync with scripts/check_required_checks.py (PUSH_ONLY).
+    return names - {"Deploy Check", "CI Summary"}
 
 
 def render_markdown(report: Report) -> str:
