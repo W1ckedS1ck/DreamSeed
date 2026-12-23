@@ -149,11 +149,15 @@ server {
 
     location = /share-tree.php {
         limit_except GET { deny all; }
+        limit_req zone=ds_endpoints burst=20 nodelay;
+        limit_req_status 429;
         include /etc/nginx/snippets/ds-fastcgi-php.conf;
     }
 
     location = /share-tree-img.php {
         limit_except GET { deny all; }
+        limit_req zone=ds_endpoints burst=20 nodelay;
+        limit_req_status 429;
         include /etc/nginx/snippets/ds-fastcgi-php.conf;
     }
 
@@ -212,6 +216,8 @@ server {
         try_files $uri$webp_ext $uri =404;
         expires 30d;
         add_header Cache-Control "public, immutable";
+        # The response depends on Accept (webp variant): caches must vary on it.
+        add_header Vary Accept always;
         include /etc/nginx/snippets/ds-security-base.conf;
     }
 

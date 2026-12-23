@@ -92,7 +92,7 @@ _env_export() {
     local f="$1" n="$2" key="$3" val="$4" no_expand="${5:-}"
     # Block dangerous variable names that could hijack shell behavior
     case "$key" in
-        PATH | IFS | LD_PRELOAD | LD_LIBRARY_PATH | SHELL | SHELLOPTS | BASHOPTS | BASH_ENV | ENV | PS1 | PS2 | PS3 | PS4 | TMPDIR | USER | HOME | UID | GID | SHLVL | PPID | BASH_VERSION | BASH_SUBSHELL)
+        PATH | IFS | LD_PRELOAD | LD_LIBRARY_PATH | SHELL | SHELLOPTS | BASHOPTS | BASH_ENV | ENV | PS1 | PS2 | PS3 | PS4 | PS0 | TMPDIR | USER | HOME | UID | GID | SHLVL | PPID | BASH_VERSION | BASH_SUBSHELL | CDPATH | GLOBIGNORE | BASH_XTRACEFD | PROMPT_COMMAND | HISTFILE | INPUTRC | POSIXLY_CORRECT | BASH_COMPAT)
             echo "Error: blocked variable name '$key' in $f:$n" >&2
             return 1
             ;;
