@@ -245,8 +245,9 @@ jobs:
             exit 0
           fi
 
+          # Token via --config, never -H (argv is visible in ps).
           zone_id=$(curl -sS --fail-with-body -m 20 \
-            -H "Authorization: Bearer $CF_TOKEN" \
+            --config <(printf 'header = "Authorization: Bearer %s"\n' "$CF_TOKEN") \
             "$API/zones?name=$ZONE" | jq -r '.result[0].id // empty')
           if [[ -z "$zone_id" ]]; then
             echo "::error::Cloudflare zone not found: $ZONE"
@@ -257,7 +258,7 @@ jobs:
           # deploy users keep seeing the previous page for hours. Purge the whole
           # zone so HTML (and any changed assets) go live immediately.
           response=$(curl -sS --fail-with-body -m 30 -X POST \
-            -H "Authorization: Bearer $CF_TOKEN" \
+            --config <(printf 'header = "Authorization: Bearer %s"\n' "$CF_TOKEN") \
             -H 'Content-Type: application/json' \
             --data '{"purge_everything":true}' \
             "$API/zones/$zone_id/purge_cache")

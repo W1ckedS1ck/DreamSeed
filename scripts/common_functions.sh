@@ -301,6 +301,11 @@ cloud_listing() {
 
 prune_cloud_backups() {
     local subdir="$1" max="$2"
+    # A typo or 0 would otherwise delete every cloud archive.
+    if [[ ! "$max" =~ ^[0-9]+$ ]] || [[ "$max" -lt 1 ]]; then
+        echo "ERROR: invalid keep count '$max' for $subdir — refusing to prune" >&2
+        return 1
+    fi
     local prefix="${subdir}${ENV_SUFFIX}/"
     local all
     if [[ "$subdir" == "tiles" ]]; then

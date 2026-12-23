@@ -10,7 +10,8 @@ def main():
     body = """## Deploy Commands
 
 ```
-/deploy prod -n            Production (AWS, Nginx)
+/deploy prod -n            Legacy prod AWS (dormant)
+/deploy prod-hetz -n       Production (Hetzner, Nginx)
 /deploy prod-hetz -a       Production (Hetzner, Apache)
 /deploy dev-aws -n         Dev (AWS)
 /deploy dev-hetz -n -p     Dev (Hetzner, parallel)
@@ -21,7 +22,7 @@ def main():
 ```
 
 Flags: -n Nginx, -a Apache, -p parallel, -i <ip> skip Terraform
-Authorized: users with write/admin access"""
+Authorized: write access; production and -i require admin"""
 
     subprocess.run(
         [
