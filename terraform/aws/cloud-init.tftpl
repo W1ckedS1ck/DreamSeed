@@ -5,7 +5,8 @@
 mkdir -p /home/ubuntu/.ssh
 %{if length(additional_ssh_keys) > 0~}
 %{for key in additional_ssh_keys~}
-echo '${base64encode(key)}' | base64 -d 2>/dev/null >> /home/ubuntu/.ssh/authorized_keys && echo '' >> /home/ubuntu/.ssh/authorized_keys
+_k=$(printf '%s' '${base64encode(key)}' | base64 -d 2>/dev/null) || _k=""
+if [ -n "$_k" ]; then printf '%s\n' "$_k" >> /home/ubuntu/.ssh/authorized_keys; else echo "WARNING: could not decode an additional SSH key" >&2; fi
 %{endfor~}
 %{endif~}
 chmod 600 /home/ubuntu/.ssh/authorized_keys

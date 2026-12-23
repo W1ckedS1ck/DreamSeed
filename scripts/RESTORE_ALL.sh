@@ -540,6 +540,13 @@ if [ -n "$SELECTED_PROJECT" ]; then
         echo -e "${RED}✗ Project archive corrupted: $(basename "$SELECTED_PROJECT")${NC}"
         exit 1
     fi
+    # Hardlink members bypass the name check below (tar stores the target in
+    # the header, not the member name): reject links pointing outside.
+    if timeout 300 sudo tar -tvzf "$SELECTED_PROJECT" 2>/dev/null |
+        awk '$1 ~ /^h/ && ($0 ~ / link to \// || $0 ~ / link to \.\./) {bad=1} END {exit !bad}'; then
+        echo -e "${RED}✗ Project archive has hardlink entries pointing outside: $(basename "$SELECTED_PROJECT")${NC}"
+        exit 1
+    fi
     if timeout 300 sudo tar -tzf "$SELECTED_PROJECT" 2>/dev/null | pipe_has -E '^/|(^|/)\.\.(/|$)'; then
         echo -e "${RED}✗ Project archive contains absolute or path-traversal entries: $(basename "$SELECTED_PROJECT")${NC}"
         exit 1
