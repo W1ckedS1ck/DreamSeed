@@ -426,8 +426,9 @@ jobs:
     name: CI Summary
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Display-only aggregator: always runs, never gates on its own result.
-    if: always()
+    # Display-only aggregator for push runs (a PR already lists every check
+    # natively). Push-only also keeps it out of the Protect Main required set.
+    if: always() && github.event_name != 'pull_request'
     needs:
       - shellcheck
       - ansible-lint

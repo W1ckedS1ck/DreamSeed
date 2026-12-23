@@ -24,7 +24,7 @@ import yaml
 RULESET_NAME = "Protect Main"
 CI_WORKFLOW = ".github/workflows/ci.yml"
 # Push-only jobs cannot be required status checks on pull requests.
-PUSH_ONLY = {"Deploy Check"}
+PUSH_ONLY = {"Deploy Check", "CI Summary"}
 # GitHub's sentinel for "the repository's default branch" in ruleset conditions.
 DEFAULT_BRANCH_REF = "~DEFAULT_BRANCH"
 API = "https://api.github.com"

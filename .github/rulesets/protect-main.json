@@ -73,10 +73,6 @@
           {
             "context": "GitHub Actions Security",
             "integration_id": 15368
-          },
-          {
-            "context": "CI Summary",
-            "integration_id": 15368
           }
         ],
         "strict_required_status_checks_policy": true
