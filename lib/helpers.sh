@@ -205,14 +205,15 @@ update_cloudflare_dns() {
         return 1
     }
 
-    local count old_ips
+    local count old_ips rid
     local -a record_ids=()
     count=$(jq -r '.result | length' <<<"$existing" 2>/dev/null) || {
         log "Cloudflare DNS: invalid API response for $domain"
         echo "  ✗ Cloudflare DNS: invalid API response" >&2
         return 1
     }
-    mapfile -t record_ids < <(jq -r '.result[].id' <<<"$existing")
+    # No mapfile: deploy.sh may run on macOS bash 3.2.
+    while IFS= read -r rid; do record_ids+=("$rid"); done < <(jq -r '.result[].id' <<<"$existing")
     old_ips=$(jq -r '[.result[].content] | unique | join(",")' <<<"$existing")
 
     local ttl="${CLOUDFLARE_DNS_TTL:-120}"
@@ -287,7 +288,8 @@ delete_cloudflare_dns() {
     }
 
     local -a record_ids=()
-    mapfile -t record_ids < <(jq -r '.result[].id' <<<"$existing" 2>/dev/null)
+    local rid
+    while IFS= read -r rid; do record_ids+=("$rid"); done < <(jq -r '.result[].id' <<<"$existing" 2>/dev/null)
 
     [[ ${#record_ids[@]} -eq 0 ]] && {
         log "Cloudflare DNS cleanup: no A record found for $domain"
@@ -330,14 +332,14 @@ update_cloudflare_dns_direct() {
         return 1
     }
 
-    local count old_ip
+    local count old_ip rid
     local -a record_ids=()
     count=$(jq -r '.result | length' <<<"$existing" 2>/dev/null) || {
         log "Cloudflare direct DNS: invalid API response for $subdomain"
         echo "  ⚠ SSH DNS: invalid API response" >&2
         return 1
     }
-    mapfile -t record_ids < <(jq -r '.result[].id' <<<"$existing")
+    while IFS= read -r rid; do record_ids+=("$rid"); done < <(jq -r '.result[].id' <<<"$existing")
     old_ip=$(jq -r '.result[0].content // ""' <<<"$existing")
 
     local dns_body

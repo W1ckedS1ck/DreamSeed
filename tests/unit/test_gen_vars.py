@@ -44,6 +44,21 @@ def test_check_jinja_accepts_plain_values() -> None:
     gen_vars._check_jinja("key", 42)
 
 
+def test_check_jinja_rejects_multiline_and_statement_delimiters() -> None:
+    # The old {{ ... }} regex missed these (reproduced in the audit).
+    with pytest.raises(SystemExit, match="Jinja2 delimiters"):
+        gen_vars._check_jinja("key", "line1\n{% if x %}\nline3")
+    with pytest.raises(SystemExit, match="Jinja2 delimiters"):
+        gen_vars._check_jinja("key", "line1\n{# comment #}")
+
+
+def test_main_rejects_invalid_server_ip(tmp_path, monkeypatch) -> None:
+    with pytest.raises(SystemExit, match="invalid SERVER_IP"):
+        _run(tmp_path, monkeypatch, SERVER_IP="999.1.1.1")
+    with pytest.raises(SystemExit, match="invalid SERVER_IP"):
+        _run(tmp_path, monkeypatch, SERVER_IP="not-an-ip")
+
+
 def test_main_writes_expected_fields_with_owner_only_permissions(
     tmp_path, monkeypatch
 ) -> None:
