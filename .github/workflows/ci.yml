@@ -118,7 +118,7 @@ jobs:
       - name: 🚀 Start
         run: echo "Checkov started at $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
       - name: Run Checkov
-        uses: bridgecrewio/checkov-action@172e92467db810283fc976574dcdd08a704bc432 # v12.3151.0
+        uses: bridgecrewio/checkov-action@fdf85bc60e61da6ec67adebb33609976e3ad7c31 # v12.3156.0
         with:
           directory: terraform
           framework: terraform
